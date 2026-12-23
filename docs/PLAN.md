@@ -118,7 +118,7 @@ It would be optional, so groups without it still need no hosted server.
 | Free tunnels are temporary | Addresses change; Pinggy free ends after 60 minutes | Reconnect and republish automatically; tunnels stay a fallback |
 | Forked client drifts from Mumble | Security fixes get harder to merge | Small marked changes; new code outside Mumble's files |
 | Phones later | Mumble's desktop app does not give a mobile app | Reuse the agent; write new mobile screens; phones do not host |
-| Private repository CI minutes run out | Builds stop | Cache, cancel old runs, build Windows only on request and main |
+| CI minutes run out while the repository is still private (until M1, D7) | Builds stop | Cache, cancel old runs, build Windows only on request and main. The private-repository limit no longer applies once public |
 
 ## Traceability to the brief
 
