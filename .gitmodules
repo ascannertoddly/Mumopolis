@@ -1,0 +1,39 @@
+[submodule "mumble/3rdparty/CLI11"]
+	path = mumble/3rdparty/CLI11
+	url = https://github.com/CLIUtils/CLI11.git
+[submodule "mumble/3rdparty/SPSCQueue"]
+	path = mumble/3rdparty/SPSCQueue
+	url = https://github.com/mumble-voip/SPSCQueue.git
+[submodule "mumble/3rdparty/cmake-compiler-flags"]
+	path = mumble/3rdparty/cmake-compiler-flags
+	url = https://github.com/Krzmbrzl/cmake-compiler-flags.git
+[submodule "mumble/3rdparty/flag-icons"]
+	path = mumble/3rdparty/flag-icons
+	url = https://github.com/lipis/flag-icons.git
+[submodule "mumble/3rdparty/mach-override-src"]
+	path = mumble/3rdparty/mach-override-src
+	url = https://github.com/mumble-voip/mach_override.git
+[submodule "mumble/3rdparty/minhook"]
+	path = mumble/3rdparty/minhook
+	url = https://github.com/mumble-voip/minhook.git
+[submodule "mumble/3rdparty/nlohmann_json"]
+	path = mumble/3rdparty/nlohmann_json
+	url = https://github.com/nlohmann/json.git
+[submodule "mumble/3rdparty/rnnoise-src"]
+	path = mumble/3rdparty/rnnoise-src
+	url = https://github.com/xiph/rnnoise.git
+[submodule "mumble/3rdparty/soci"]
+	path = mumble/3rdparty/soci
+	url = https://github.com/SOCI/soci.git
+[submodule "mumble/3rdparty/spdlog"]
+	path = mumble/3rdparty/spdlog
+	url = https://github.com/gabime/spdlog.git
+[submodule "mumble/3rdparty/speexdsp"]
+	path = mumble/3rdparty/speexdsp
+	url = https://github.com/xiph/speexdsp.git
+[submodule "mumble/3rdparty/tracy"]
+	path = mumble/3rdparty/tracy
+	url = https://github.com/wolfpld/tracy.git
+[submodule "mumble/3rdparty/utfcpp"]
+	path = mumble/3rdparty/utfcpp
+	url = https://github.com/mumble-voip/utfcpp.git

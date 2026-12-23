@@ -15,8 +15,8 @@
 ## Lint
 
 `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny`, Mumble's
-`clang-format` on changed C++, `clang-tidy` on new C++ files, `actionlint` on
-workflows.
+`clang-format` and `cppcheck` on changed C++, `clang-tidy` on new C++ files,
+`shellcheck` on scripts, `actionlint` on workflows, `gitleaks` for secrets.
 
 ## GitHub Actions
 
@@ -35,3 +35,5 @@ workflows.
 - **CI-8** Workflows default to `permissions: contents: read`, pin actions to
   commit hashes, and give no secrets to pull requests from forks.
 - **CI-9** Add the workflows when there is code to run them (M0).
+- **CI-10** While the experiments last, a push that changes `agent/` also
+  builds the test program for Windows.

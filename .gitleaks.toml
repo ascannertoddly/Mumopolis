@@ -1,0 +1,7 @@
+# Secret scan of the working tree (spec 08).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Unmodified upstream Mumble files: test keys and translations"
+paths = ['''^mumble/''', '''^agent/target/''', '''^build/''']

@@ -1,0 +1,58 @@
+# CI-2: client and server on Linux, upstream tests and the idle traffic check.
+name: Mumble (Linux)
+
+on:
+  push:
+    paths:
+      - "mumble/**"
+      - ".gitmodules"
+      - "tests/**"
+      - ".github/workflows/mumble.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache ninja-build pkgconf qt6-base-dev qt6-base-private-dev \
+            qt6-tools-dev qt6-tools-dev-tools libqt6svg6-dev qt6-l10n-tools libgl-dev libboost-dev \
+            libssl-dev libprotobuf-dev protobuf-compiler libprotoc-dev libcap-dev libxi-dev \
+            libasound2-dev libogg-dev libsndfile1-dev libopus-dev libspeechd-dev libpoco-dev \
+            nlohmann-json3-dev libspeexdsp-dev libmsgsl-dev libpulse-dev libpipewire-0.3-dev \
+            libjack-jackd2-dev portaudio19-dev libsqlite3-dev tcpdump >/dev/null
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
+          restore-keys: ccache-linux-
+
+      - name: Build
+        run: |
+          cmake -S mumble -B build/mumble -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -Dice=OFF -Dzeroconf=OFF -Dtests=ON -Doverlay-xcompile=OFF \
+            -Denable-mysql=OFF -Denable-postgresql=OFF
+          cmake --build build/mumble
+
+      - name: Upstream tests
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/mumble --output-on-failure
+
+      - name: SEC-20 idle traffic check
+        run: sudo tests/sec20_idle_capture.sh build/mumble

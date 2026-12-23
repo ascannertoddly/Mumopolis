@@ -4,7 +4,18 @@ Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 [Mumble](https://www.mumble.info/). One of the friends in the group hosts it
 from home; no hosted server of our own is involved.
 
-**Status:** planning. There is no code yet.
+**Status:** early development (milestone M0). There is nothing to install yet.
+
+## Building on Linux
+
+Install [Mumble's build dependencies](mumble/docs/dev/build-instructions/build_linux.md), then:
+
+```sh
+git submodule update --init --recursive
+cmake -S mumble -B build/mumble -G Ninja -Dice=OFF -Dzeroconf=OFF -Doverlay-xcompile=OFF
+cmake --build build/mumble
+(cd agent && cargo test)
+```
 
 ## Where to start
 

@@ -1,0 +1,2 @@
+# False positive: the words "XChaCha20-Poly1305 encryption".
+docs/specs/03-identity-and-chat.md:generic-api-key:3

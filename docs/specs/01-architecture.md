@@ -50,7 +50,8 @@ small.
 
 ```
 mumble/      imported upstream (git subtree)
-agent/       Rust workspace: core (portable), windows (platform code), cli
+agent/       Rust workspace: core (portable), windows (platform code), cli,
+             and experiments (M0 test program)
 installer/   Windows installer
 tests/       multi-node tests
 docs/        plan, decisions, specs, experiment results

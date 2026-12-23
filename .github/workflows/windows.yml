@@ -1,0 +1,81 @@
+# CI-3: Windows build. Runs by hand, on merge to main, or for a pull request
+# labelled build-windows.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mumble/**"
+      - ".gitmodules"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_ENV_SHA256: d994e320e8eae891ef3c68b4c27800a60b5c99b8b67a1bc7bc0f15216931e17c
+
+jobs:
+  windows:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-windows')
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      # Sets the MUMBLE_* variables that name Mumble's prebuilt libraries.
+      - name: Set up build variables
+        shell: bash
+        run: mumble/.github/workflows/set_environment_variables.sh windows-2025 static x86_64 cl "$GITHUB_WORKSPACE/mumble"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mumble/build_env
+          key: ${{ env.MUMBLE_ENVIRONMENT_VERSION }}-${{ env.VCPKG_ENV_SHA256 }}
+        id: env-cache
+
+      - name: Download prebuilt libraries
+        if: steps.env-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          curl -sSLf -o env.7z "$MUMBLE_ENVIRONMENT_SOURCE/$MUMBLE_ENVIRONMENT_VERSION.7z"
+          echo "$VCPKG_ENV_SHA256  env.7z" | sha256sum -c -
+          7z x env.7z -oenv_extract >/dev/null
+          mv env_extract/* "$MUMBLE_ENVIRONMENT_DIR"
+          rm -rf env.7z env_extract
+
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S mumble -B build/mumble -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_UNITY_BUILD=ON ^
+            -DCMAKE_TOOLCHAIN_FILE="%MUMBLE_ENVIRONMENT_DIR%/scripts/buildsystems/vcpkg.cmake" ^
+            -DVCPKG_TARGET_TRIPLET=%MUMBLE_VCPKG_TRIPLET% ^
+            -Dstatic=ON -Dbundled-spdlog=OFF -Dbundled-cli11=OFF -Dtests=ON ^
+            -Dice=OFF -Dzeroconf=OFF -Doverlay=OFF -Dasio=OFF -Dg15=OFF ^
+            -Denable-mysql=OFF -Denable-postgresql=OFF || exit /b 1
+          cmake --build build/mumble || exit /b 1
+          ctest --test-dir build/mumble --output-on-failure || exit /b 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mumopolis-windows-test-build
+          path: |
+            build/mumble/*.exe
+            build/mumble/*.dll
+            build/mumble/plugins/*.dll
+            THIRD_PARTY_NOTICES.md
+          retention-days: 14

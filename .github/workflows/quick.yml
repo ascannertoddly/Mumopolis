@@ -1,0 +1,65 @@
+# CI-1: lint, agent tests and scans on every push.
+name: Quick checks
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch checking tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          fetch() { curl -sSLf -o "$1" "https://github.com/$2" && echo "$3  $1" | sha256sum -c - && tar -xzf "$1"; }
+          fetch gitleaks.tgz gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          fetch actionlint.tgz rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          fetch deny.tgz EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+          mv cargo-deny-*/cargo-deny .
+          pwd >>"$GITHUB_PATH"
+
+      # Upstream's own history and test data are not scanned, only our commits.
+      - name: Secret scan
+        run: gitleaks dir --no-banner --redact --config .gitleaks.toml .
+
+      - name: Workflow lint
+        run: actionlint
+
+      - name: Shell lint
+        run: shellcheck tests/*.sh
+
+      - name: SEC-20 source check
+        run: tests/sec20_source.sh
+
+      - name: Static scan of changed C++
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck >/dev/null
+          grep -rlE '^// MUMOPOLIS:' mumble/src | xargs cppcheck --error-exitcode=1 --quiet \
+            --enable=warning,portability --library=qt --inline-suppr --suppress=missingInclude \
+            --suppress=missingIncludeSystem --suppress=unknownMacro --suppress=uninitMemberVar
+
+      - name: Format check of changed C++
+        run: grep -rlE '^// MUMOPOLIS:' mumble/src | xargs clang-format --dry-run --Werror
+
+      - name: Format, lint and test the agent
+        working-directory: agent
+        run: |
+          rustup show
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Dependency and license audit
+        working-directory: agent
+        run: cargo deny --locked check
