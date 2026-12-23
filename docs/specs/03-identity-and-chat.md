@@ -57,7 +57,8 @@ purpose label.
 - **CHT-5** New members receive older keys and history, unless an admin turned
   that off; then only from their admission.
 - **CHT-6** Direct messages are encrypted to the recipient's and sender's
-  devices and stored only there. Unsent messages wait until both are online.
+  devices, which keep the history. If the recipient is offline, other members'
+  devices hold a sealed copy until it can be delivered (CHT-13).
 - **CHT-7** Temporary chat is never written to disk.
 - **CHT-8** Images and files up to 10 MB, stored by content hash, encrypted,
   fetched in pieces. Received files are never opened automatically.
@@ -69,6 +70,14 @@ purpose label.
 - **CHT-11** The database is encrypted (SQLCipher) with a key protected by
   DPAPI.
 - **CHT-12** Avatars are small re-encoded images, stored by every member.
+- **CHT-13** Sealed copies: the envelope shows only the recipient, a random
+  message ID, size and expiry; the sender's identity and signature are inside
+  the encryption. Members pass envelopes on during normal sync. The recipient
+  checks the signature, drops duplicates and returns a signed receipt, on which
+  holders delete their copies. Envelopes expire after 30 days, with a per-person
+  storage cap on holders. Removed members are not given new envelopes. The
+  sender sees "waiting" or "delivered". If no member is ever online in between,
+  delivery still needs both people online.
 
 ## What this does not protect
 

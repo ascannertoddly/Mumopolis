@@ -44,6 +44,7 @@ IP addresses from other members; a removed member's old copies.
 | SEC-18 | One-time device codes resist guessing (PAKE, expiry, attempt limit). |
 | SEC-19 | Updates are signature checked and cannot go backwards. |
 | SEC-20 | Upstream calls to mumble.info (usage report, crash report, version check, public server list) and plugin update downloads are removed. |
+| SEC-21 | Members holding a sealed direct message cannot read it or learn its sender from it, and cannot alter it undetected. |
 
 ## Notes on the Mumble base
 

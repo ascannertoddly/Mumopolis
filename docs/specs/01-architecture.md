@@ -61,6 +61,16 @@ docs/        plan, decisions, specs, experiment results
 - **ARC-10** Portable logic lives in `agent/core` with no Windows calls.
   Windows specifics (key protection, firewall, autostart) sit behind traits.
 
+## Room for a dedicated host (later)
+
+- **ARC-11** Do not assume that a host is a person's Windows PC. `agent/core`
+  must be able to run without a screen on Linux, hosting eligibility and chat
+  keys must be separate permissions, and storing or forwarding encrypted data
+  must not require the key to read it. A dedicated host could then serve a
+  group without being able to read its text. It could still technically access
+  voice until voice is end to end encrypted. The 25-member limit (GRP-4) is a
+  policy value, not built into any format.
+
 ## Portability
 
 macOS can reuse all three programs. iOS and Android reuse `agent/core` but need

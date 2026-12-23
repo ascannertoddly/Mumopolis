@@ -53,9 +53,12 @@ not start the next one with an open high-severity finding.
 
 - Encrypted history, sync between members, group channels, direct messages,
   images and files, avatars, history limits (spec 03).
-- **Security gate:** SEC-7 to SEC-11; the host's disk and memory dumps of the
+- Sealed copies of direct messages held by friends for offline recipients
+  (CHT-13). A small addition on top of sync; build it last in this milestone.
+- **Security gate:** SEC-7 to SEC-11 and SEC-21; the host's disk and memory dumps of the
   server process contain no message text; removed members get no new keys.
-- **Exit:** a member offline for a day catches up completely from any peer.
+- **Exit:** a member offline for a day catches up completely from any peer,
+  including direct messages whose sender has since gone offline.
 
 ### M3: Staying up
 
@@ -86,6 +89,13 @@ not start the next one with an open high-severity finding.
 - Apply to SignPath Foundation for free signing (needs a public release).
 - **Security gate:** all of spec 08's release checklist.
 
+## Later, not in version 1
+
+**Paid dedicated host** (D13): an optional always-on machine for large groups,
+poor connections or keeping chats available. Version 1 only has to leave room
+for it (ARC-11). Payment, operations and privacy terms need their own design.
+It would be optional, so groups without it still need no hosted server.
+
 ## Security, throughout
 
 | When | Step |
@@ -102,7 +112,7 @@ not start the next one with an open high-severity finding.
 | Risk | Effect | Answer |
 |---|---|---|
 | Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel | Say so in the wizard; offer Pinggy or Cloudflare |
-| All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Choose the host by upload; lower bitrate automatically; warn |
+| All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Accepted (D13). Choose the host by upload; lower bitrate automatically; warn |
 | Unsigned installer | Windows warns "protected your PC"; some will stop | Explain in the download instructions; sign after release |
 | Free tunnels are temporary | Addresses change; Pinggy free ends after 60 minutes | Reconnect and republish automatically; tunnels stay a fallback |
 | Forked client drifts from Mumble | Security fixes get harder to merge | Small marked changes; new code outside Mumble's files |
