@@ -1,0 +1,144 @@
+# Mumopolis plan
+
+## Goal
+
+A Windows app that a non-technical person can install and use to talk and chat
+with friends, where one friend's PC is the server and another takes over if it
+goes away. Windows comes first. Linux, macOS, iOS and Android are also
+supported operating systems, to follow later.
+
+## Shape
+
+Three programs on each PC (spec 01):
+
+1. **Client**: Mumble's desktop app, restyled, with groups and chat.
+2. **Agent**: new background process for identity, finding friends,
+   connections, failover and chat history.
+3. **Server**: Mumble's server, started by the agent only when this PC hosts.
+
+## Milestones
+
+Each milestone ends with its exit tests passing and its security gate met. Do
+not start the next one with an open high-severity finding.
+
+### M0: Foundations and experiments
+
+- Import Mumble; build client and server on Windows and Linux (`ice=OFF`).
+- Repository layout, linting, Linux CI, Windows build workflow (spec 07).
+- Remove Mumble's calls to mumble.info (spec 08, SEC-20).
+- Experiments, each with a written result in `docs/experiments/`:
+  1. Voice through agent-to-agent QUIC: added delay and jitter.
+  2. The same through a relaying third PC.
+  3. Cloudflare quick tunnel carrying a WebSocket stream with voice.
+  4. Pinggy TCP and UDP tunnels, including reconnect after the 60-minute limit.
+  5. Lookup-network publish and find time from two home connections.
+  6. Hole punching between typical home routers.
+- **Security gate:** dependency, secret and static scans run in CI; a packet
+  capture of an idle client shows no unlisted destination.
+- **Exit:** added delay under 10 ms on a LAN; a go or no-go for each tunnel.
+
+### M1: Voice, temporary chat and invites (first usable build)
+
+- Device identity, group creation, invite link and admin approval (spec 03).
+- Direct connections: local network, IPv6, UPnP/NAT-PMP/PCP (spec 02).
+- One fixed host (the creator); temporary text chat, end to end encrypted.
+- Installer and first-run wizard (spec 06).
+- Once it works: make the repository public (D7) and turn on private
+  vulnerability reporting. Publish it as a clearly marked test release.
+- **Security gate:** SEC-1 to SEC-6 tested; invite and handshake parsers
+  fuzzed; non-members provably cannot reach the server.
+- **Exit:** two non-technical testers on different home networks talk within 10
+  minutes of downloading, without help.
+
+### M2: Permanent chat
+
+- Encrypted history, sync between members, group channels, direct messages,
+  images and files, avatars, history limits (spec 03).
+- Sealed copies of direct messages held by friends for offline recipients
+  (CHT-13). A small addition on top of sync; build it last in this milestone.
+- **Security gate:** SEC-7 to SEC-11 and SEC-21; the host's disk and memory dumps of the
+  server process contain no message text; removed members get no new keys.
+- **Exit:** a member offline for a day catches up completely from any peer,
+  including direct messages whose sender has since gone offline.
+
+### M3: Staying up
+
+- Upload measurement, reachability and reliability scores, host choice,
+  failover, server state snapshots (spec 04).
+- Lookup network, address sharing, friend relay, hole punching (spec 02).
+- Background mode in the tray.
+- **Security gate:** forged or replayed host and address records rejected
+  (SEC-12 to SEC-14); relay abuse limits tested.
+- **Exit:** with 5 nodes, killing the host restores voice within 30 seconds; a
+  group whose addresses all changed reconnects without a new link.
+
+### M4: Reach and extras
+
+- Pinggy and Cloudflare tunnels with one-click setup (spec 02).
+- Temporary public servers for guests; several servers per group (spec 04).
+- Second device with a one-time code (spec 03).
+- Remaining Mumble features checked against spec 05.
+- **Security gate:** SEC-15 to SEC-19; a public guest server cannot reach any
+  private group data; downloaded tools are verified.
+- **Exit:** every row of the traceability table below has a passing test.
+
+### M5: Release version 1
+
+- Load test: 25 members, all talking.
+- Independent security review and fixes.
+- Publish the first full release with checksums and update signatures.
+- Apply to SignPath Foundation for free signing (needs a public release).
+- **Security gate:** all of spec 08's release checklist.
+
+## Later, not in version 1
+
+**Paid dedicated host** (D13): an optional always-on machine for large groups,
+poor connections or keeping chats available. Version 1 only has to leave room
+for it (ARC-11). Payment, operations and privacy terms need their own design.
+It would be optional, so groups without it still need no hosted server.
+
+## Security, throughout
+
+| When | Step |
+|---|---|
+| Every push | Lint, tests, secret scan, dependency audit, license check |
+| Every pull request | Review against the threat model if it touches network input, keys or storage |
+| Nightly (from M1) | Fuzzing of every parser of network data |
+| Monthly | Merge upstream Mumble fixes; check its advisories |
+| Each milestone | Its gate above; update the threat model |
+| Before release | Outside review, penetration test of a live group |
+
+## Risks
+
+| Risk | Effect | Answer |
+|---|---|---|
+| Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel | Say so in the wizard; offer Pinggy or Cloudflare |
+| All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Accepted (D13). Choose the host by upload; lower bitrate automatically; warn |
+| Unsigned installer | Windows warns "protected your PC"; some will stop | Explain in the download instructions; sign after release |
+| Free tunnels are temporary | Addresses change; Pinggy free ends after 60 minutes | Reconnect and republish automatically; tunnels stay a fallback |
+| Forked client drifts from Mumble | Security fixes get harder to merge | Small marked changes; new code outside Mumble's files |
+| Phones later | Mumble's desktop app does not give a mobile app | Reuse the agent; write new mobile screens; phones do not host |
+| Private repository CI minutes run out | Builds stop | Cache, cancel old runs, build Windows only on request and main |
+
+## Traceability to the brief
+
+| Brief item | Spec | Milestone |
+|---|---|---|
+| Local Mumble server, several servers | 04 | M1, M4 |
+| Upload test, disconnect tracking, reachability | 04 | M3 |
+| Best node hosts, failover, cluster recovery | 04, 02 | M3 |
+| Private to the group, validated users, re-invite | 03 | M1 |
+| UPnP, Cloudflare, Pinggy, or local only | 02 | M1, M4 |
+| Tracking changed addresses and tunnel URLs | 02 | M3 |
+| Background mode, finding nodes | 02, 05 | M3 |
+| Quick invite link | 03 | M1 |
+| Permanent group chat mirrored on all nodes, DMs | 03 | M2 |
+| Temporary chat, encryption in transit and at rest | 03, 08 | M1, M2 |
+| Per-user volume, echo cancellation, all Mumble audio features | 05 | M1, M4 |
+| Automatic and manual bitrate | 05 | M3 |
+| Avatars; settings follow the user | 03 | M2, M4 |
+| Temporary public server with link | 04 | M4 |
+| Windows first, portable later | 01 | all |
+| Installer and wizard | 06 | M1 |
+| Tests, linting, GitHub Actions rules | 07 | M0 onward |
+| Mumble licenses | THIRD_PARTY_NOTICES.md, 06 | M0 onward |
