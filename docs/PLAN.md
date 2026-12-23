@@ -42,6 +42,8 @@ not start the next one with an open high-severity finding.
 - Direct connections: local network, IPv6, UPnP/NAT-PMP/PCP (spec 02).
 - One fixed host (the creator); temporary text chat, end to end encrypted.
 - Installer and first-run wizard (spec 06).
+- Once it works: make the repository public (D7) and turn on private
+  vulnerability reporting. Publish it as a clearly marked test release.
 - **Security gate:** SEC-1 to SEC-6 tested; invite and handshake parsers
   fuzzed; non-members provably cannot reach the server.
 - **Exit:** two non-technical testers on different home networks talk within 10
@@ -80,8 +82,7 @@ not start the next one with an open high-severity finding.
 
 - Load test: 25 members, all talking.
 - Independent security review and fixes.
-- Make the repository public; publish the first release with checksums and
-  update signatures.
+- Publish the first full release with checksums and update signatures.
 - Apply to SignPath Foundation for free signing (needs a public release).
 - **Security gate:** all of spec 08's release checklist.
 

@@ -13,7 +13,7 @@
 | D7 | BSD-3-Clause. Make the repository public once there is working code. |
 | D8 | Ship unsigned installers for now. |
 | D9 | Version 1 covers the whole brief. Mumble's existing voice encryption is enough; if relaying through friends made it difficult, prefer Pinggy and Cloudflare tunnels. |
-| D10 | A public lookup network may be used to find friends (developer asked for alternatives to be compared, see spec 02). |
+| D10 | Use the BitTorrent lookup network and public address-check servers to find friends, as the last automatic step. Accepted after the alternatives were compared (spec 02). |
 | D11 | Keep history until an admin sets a limit; images and files up to 10 MB; only the creator and chosen admins approve new people. |
 
 ### Outcome of the condition in D9
