@@ -73,7 +73,7 @@ docs/        plan, decisions, specs, experiment results
 
 ## Portability
 
-macOS can reuse all three programs. iOS and Android reuse `agent/core` but need
+Linux and macOS can reuse all three programs. iOS and Android reuse `agent/core` but need
 new screens and audio integration. Do not copy code from existing GPL Android
 Mumble clients into this BSD project. Phones join and relay nothing; they never
 host, because mobile systems stop background work.
