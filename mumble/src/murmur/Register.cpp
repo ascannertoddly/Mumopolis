@@ -31,6 +31,8 @@ void Server::initRegister() {
 }
 
 void Server::update() {
+// MUMOPOLIS: SEC-20, no calls to Mumble's services.
+#ifdef MUMOPOLIS_UPSTREAM_SERVICES
 	if (qsRegName.isEmpty() || qsRegPassword.isEmpty() || !qurlRegWeb.isValid() || !qsPassword.isEmpty() || !bAllowPing)
 		return;
 
@@ -118,6 +120,7 @@ void Server::update() {
 	QNetworkReply *rep = qnamNetwork->post(qnr, doc.toString().toUtf8());
 	connect(rep, SIGNAL(finished()), this, SLOT(finished()));
 	connect(rep, SIGNAL(sslErrors(const QList< QSslError > &)), this, SLOT(regSslError(const QList< QSslError > &)));
+#endif
 }
 
 void Server::finished() {

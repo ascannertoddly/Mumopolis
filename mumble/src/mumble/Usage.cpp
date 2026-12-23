@@ -29,6 +29,8 @@ Usage::Usage(QObject *p) : QObject(p) {
 }
 
 void Usage::registerUsage() {
+// MUMOPOLIS: SEC-20, no calls to Mumble's services.
+#ifdef MUMOPOLIS_UPSTREAM_SERVICES
 	if (!Global::get().s.bUsage
 		|| Version::get() < Version::fromComponents(
 			   1, 2, 3)) // Only register usage if allowed by the user and first wizard run has finished
@@ -70,4 +72,5 @@ void Usage::registerUsage() {
 	qb->setParent(rep);
 
 	connect(rep, SIGNAL(finished()), rep, SLOT(deleteLater()));
+#endif
 }

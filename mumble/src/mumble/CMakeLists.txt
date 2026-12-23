@@ -67,7 +67,8 @@ if(NOT APPLE)
 endif()
 
 if(WIN32 OR APPLE)
-	option(crash-report "Include support for reporting crashes to the Mumble developers." ON)
+	# MUMOPOLIS: SEC-20, off by default.
+	option(crash-report "Include support for reporting crashes to the Mumble developers." OFF)
 endif()
 
 if(MSVC)

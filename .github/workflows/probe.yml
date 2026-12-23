@@ -1,0 +1,46 @@
+# The connection test program (docs/experiments/README.md) for testers.
+name: Connection test program
+
+on:
+  push:
+    paths:
+      - "agent/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        working-directory: agent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          # No Visual C++ runtime download needed on the tester's PC.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup show
+          cargo test --locked --release
+          cargo build --locked --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mumo-probe-windows
+          path: |
+            agent/target/release/mumo-probe.exe
+            LICENSE
+          retention-days: 14

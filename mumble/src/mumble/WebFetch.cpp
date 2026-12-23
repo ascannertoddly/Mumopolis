@@ -102,6 +102,8 @@ void WebFetch::finished() {
  * @param slot Slot to be triggered, invoked with the signature of \link fetched.
  */
 void WebFetch::fetch(const QString &service, const QUrl &url, QObject *obj, const char *slot) {
+// MUMOPOLIS: SEC-20, no calls to Mumble's services.
+#ifdef MUMOPOLIS_UPSTREAM_SERVICES
 	Q_ASSERT(!service.isEmpty());
 	Q_ASSERT(url.scheme().isEmpty());
 	Q_ASSERT(url.host().isEmpty());
@@ -109,4 +111,10 @@ void WebFetch::fetch(const QString &service, const QUrl &url, QObject *obj, cons
 	Q_ASSERT(slot);
 
 	new WebFetch(service, url, obj, slot);
+#else
+	Q_UNUSED(service);
+	Q_UNUSED(url);
+	Q_UNUSED(obj);
+	Q_UNUSED(slot);
+#endif
 }

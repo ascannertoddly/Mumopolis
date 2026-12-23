@@ -33,6 +33,8 @@ PluginUpdater::~PluginUpdater() {
 }
 
 void PluginUpdater::checkForUpdates() {
+// MUMOPOLIS: SEC-20, no calls to Mumble's services.
+#ifdef MUMOPOLIS_UPSTREAM_SERVICES
 	// Dispatch a thread in which each plugin can check for updates
 	std::ignore = QtConcurrent::run([this]() {
 		QMutexLocker lock(&m_dataMutex);
@@ -68,6 +70,7 @@ void PluginUpdater::checkForUpdates() {
 			emit updatesAvailable();
 		}
 	});
+#endif
 }
 
 void PluginUpdater::promptAndUpdate() {

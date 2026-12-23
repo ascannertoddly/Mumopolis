@@ -1,0 +1,8 @@
+[workspace]
+members = ["experiments"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "BSD-3-Clause"
+publish = false

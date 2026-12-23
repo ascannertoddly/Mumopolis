@@ -49,3 +49,5 @@ that builds it.
 | A6 | Friends who hold a direct message see who it is for, its size and when it arrived, not who sent it or what it says. Copies expire after 30 days. | Limits what a holder learns and how much it stores. |
 | A7 | The background mode is a per-user tray process, not a Windows service. | Runs without administrator rights. It only runs while the user is signed in. |
 | A8 | Voice starts at 40 kbit/s (Mumble's client default). | Mumble's server default (558 kbit/s) is an upper limit, not a sensible starting quality. |
+| A9 | The base is Mumble's 1.6.x branch (commit in `docs/upstream-changes.md`), not the 1.5.x stable releases. | 1.6 reworks the server database, which the fork would otherwise have to move to later. It was at release candidate 2 when imported. |
+| A10 | Agent TLS uses the aws-lc-rs library with post-quantum key exchange preferred. | It is rustls's supported default; the older `ring` provider is deprecated there. |
