@@ -97,6 +97,8 @@ mod tests {
         let join = || {
             Dht::builder()
                 .bootstrap(&net.bootstrap)
+                // The private network is on localhost; Windows needs the bind.
+                .bind_address(std::net::Ipv4Addr::LOCALHOST)
                 .build()
                 .unwrap()
                 .as_async()
