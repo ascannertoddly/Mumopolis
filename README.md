@@ -1,2 +1,22 @@
 # Mumopolis
-Privacy focused self hosted turnkey voice and text chat based on mumble voip.
+
+Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
+[Mumble](https://www.mumble.info/). One of the friends in the group hosts it
+from home; no hosted server of our own is involved.
+
+**Status:** planning. There is no code yet.
+
+## Where to start
+
+| Document | Contents |
+|---|---|
+| [docs/PLAN.md](docs/PLAN.md) | Milestones, security gates, risks |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | What was decided and why |
+| [docs/specs/](docs/specs/) | Component specifications |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
+
+## License
+
+BSD-3-Clause, see [LICENSE](LICENSE). Mumble and other notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Mumopolis is not affiliated
+with or endorsed by the Mumble project.
