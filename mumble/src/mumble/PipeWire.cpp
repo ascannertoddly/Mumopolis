@@ -343,6 +343,9 @@ PipeWireInput::PipeWireInput() {
 
 PipeWireInput::~PipeWireInput() {
 	m_engine->stop();
+	// MUMOPOLIS: the thread may not have reached run() yet; destroying the
+	// object first aborts with "pure virtual method called".
+	wait();
 }
 
 void PipeWireInput::processCallback(void *param) {
@@ -408,6 +411,9 @@ PipeWireOutput::PipeWireOutput() {
 
 PipeWireOutput::~PipeWireOutput() {
 	m_engine->stop();
+	// MUMOPOLIS: the thread may not have reached run() yet; destroying the
+	// object first aborts with "pure virtual method called".
+	wait();
 }
 
 void PipeWireOutput::processCallback(void *param) {
