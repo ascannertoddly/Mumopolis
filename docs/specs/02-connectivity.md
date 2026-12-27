@@ -10,8 +10,7 @@
 
 - **CON-2** 1) local network, 2) IPv6 direct, 3) IPv4 with a port opened by
   PCP, NAT-PMP or UPnP, 4) UDP hole punching, coordinated by a member both can
-  reach, 5) relay through a reachable member, 6) a tunnel the user has turned
-  on. Several are probed at once and the best working one wins.
+  reach, 5) a tunnel the host has turned on. Several are probed at once and the best working one wins.
 - **CON-3** One UDP port per PC (random, remembered), plus the same TCP number
   for ARC-8. Router mappings are leases, renewed while running and removed on
   exit.
@@ -19,15 +18,6 @@
   configurable. They learn the IP address only.
 - **CON-5** Reachability from outside is tested by another member. With none
   online it is shown as "not yet known".
-
-## Friend relay
-
-- **CON-6** A relay forwards packets between two members' agents. The QUIC
-  session runs end to end between those two, so the relay cannot read or
-  change voice or text. It sees addresses, timing and volume. Mumble's own
-  voice encryption remains inside.
-- **CON-7** Relaying is on by default, members only, with a bandwidth cap and
-  a switch to turn it off.
 
 ## Tunnels
 
@@ -79,5 +69,8 @@ only.
 
 ## Limits to state in the app
 
-Hole punching does not work on every router. If no member can accept incoming
-connections and no tunnel is on, members on different networks cannot connect.
+Members do not relay for each other (D15). Hole punching does not work on every
+router. If the host does not accept incoming connections from outside, a member
+whose router defeats hole punching cannot join voice until a tunnel is on or
+the host moves. That member still receives chat through any member they can
+reach.

@@ -1,4 +1,4 @@
-//! Experiment 3: the same stream as WebSocket messages, for a tunnel that
+//! Experiment 2: the same stream as WebSocket messages, for a tunnel that
 //! carries only TCP (ARC-8). This measures the path; the payload is filler, so it
 //! does not add the inner TLS layer the agent will use.
 

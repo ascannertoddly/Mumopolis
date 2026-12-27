@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs mumo-probe on a virtual network: experiments 1 and 2 on one LAN, and
-# experiment 5 between two masquerading (NAT) routers. These check the tool and
+# Runs mumo-probe on a virtual network: experiment 1 on one LAN, and
+# experiment 4 between two masquerading (NAT) routers. These check the tool and
 # the protocol cost; they do not replace measurements on real home networks.
 # Needs root, iproute2, iptables, python3.
 # Usage: tests/netns_experiments.sh <path to mumo-probe> [seconds]
@@ -9,7 +9,7 @@ probe=$(realpath "${1:?usage: $0 <mumo-probe> [seconds]}")
 seconds=${2:-30}
 tests=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
-spaces=(sw a b r na nb stun)
+spaces=(sw a b na nb stun)
 pids=()
 cleanup() {
 	for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
@@ -32,13 +32,12 @@ for n in "${spaces[@]}"; do
 done
 
 # "Internet": one bridge with the two routers, the STUN host and, for the LAN
-# tests, the three PCs.
+# tests, the two PCs.
 run sw ip link add br0 type bridge
 run sw ip link set br0 up
 port() { run sw ip link set "$1" master br0; }
 link a lan 10.50.0.1/24 sw pa; port pa
 link b lan 10.50.0.2/24 sw pb; port pb
-link r lan 10.50.0.3/24 sw pr; port pr
 
 wait_for() { # wait_for <file> <pattern>
 	for _ in $(seq 100); do grep -q "$2" "$1" 2>/dev/null && return; sleep 0.1; done
@@ -57,15 +56,7 @@ code=${code%/*}/10.50.0.1:47800
 echo "=== Experiment 1: direct, virtual LAN"
 run b "$probe" call "$code" --seconds "$seconds" | grep -v Trying
 
-echo "=== Experiment 2: through a relaying third PC"
-run r "$probe" relay --port 47900 10.50.0.1:47800 >/dev/null &
-pids+=($!)
-run r "$probe" relay --port 47901 10.50.0.1:47801 >/dev/null &
-pids+=($!)
-sleep 0.5
-run b "$probe" call "$code" --via 10.50.0.3:47900 --baseline 10.50.0.3:47901 --seconds "$seconds" | grep -v Trying
-
-echo "=== Experiment 5: hole punching between two masquerading routers"
+echo "=== Experiment 4: hole punching between two masquerading routers"
 link na wan 192.0.2.1/24 sw pna; port pna
 link nb wan 192.0.2.2/24 sw pnb; port pnb
 link stun wan 192.0.2.10/24 sw pst; port pst

@@ -1,6 +1,6 @@
 # M0 connection experiments
 
-The plan's five experiments use one test program, `mumo-probe`
+The plan's four experiments use one test program, `mumo-probe`
 (`agent/experiments`). It sends made-up packets the size and pace of Mumble
 voice (100 bytes every 20 ms), never audio. Results are in
 [results.md](results.md).
@@ -26,18 +26,7 @@ another home).
 
 Then repeat with B on A's own home network.
 
-## 2. Through a relaying third PC
-
-A third PC **C**, which B can reach, with UDP 47900 and 47901 open. A cloud
-server works if its firewall allows those ports. A still needs UDP 47800 and
-47801 forwarded, because this test relay, unlike the app's, cannot reach a PC
-that has not opened them.
-
-- C: `mumo-probe relay --port 47900 <A address>:47800`, and in a second window
-  `mumo-probe relay --port 47901 <A address>:47801`
-- B: `mumo-probe call <code> --via <C address>:47900 --baseline <C address>:47901`
-
-## 3. Cloudflare quick tunnel
+## 2. Cloudflare quick tunnel
 
 - Install `cloudflared`: `winget install Cloudflare.cloudflared`
 - A: `mumo-probe ws-listen`, then in a second window
@@ -48,12 +37,12 @@ that has not opened them.
 antivirus, router or internet provider, it is intercepting the connection; note
 it in the results, then turn off its web scanning and run the test again.
 
-## 4. BitTorrent lookup network
+## 3. BitTorrent lookup network
 
 - A: `mumo-probe dht publish` and leave it running
 - B: `mumo-probe dht find <code>`, right away and again after 3 hours
 
-## 5. Hole punching
+## 4. Hole punching
 
 No port forwarding for this one.
 

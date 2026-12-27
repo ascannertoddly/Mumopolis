@@ -1,4 +1,4 @@
-//! Experiment 5: can two home routers be opened from inside by both sides
+//! Experiment 4: can two home routers be opened from inside by both sides
 //! sending at once? Testers swap codes by hand; the agent will later have a
 //! member both can reach do that (CON-2).
 

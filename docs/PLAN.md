@@ -28,10 +28,9 @@ not start the next one with an open high-severity finding.
 - Remove Mumble's calls to mumble.info (spec 08, SEC-20).
 - Experiments, each with a written result in `docs/experiments/`:
   1. Voice through agent-to-agent QUIC: added delay and jitter.
-  2. The same through a relaying third PC.
-  3. Cloudflare quick tunnel carrying a WebSocket stream with voice.
-  4. Lookup-network publish and find time from two home connections.
-  5. Hole punching between typical home routers.
+  2. Cloudflare quick tunnel carrying a WebSocket stream with voice.
+  3. Lookup-network publish and find time from two home connections.
+  4. Hole punching between typical home routers.
 - **Security gate:** dependency, secret and static scans run in CI; a packet
   capture of an idle client shows no unlisted destination.
 - **Exit:** added delay under 10 ms on a LAN; a go or no-go for the tunnel.
@@ -64,10 +63,10 @@ not start the next one with an open high-severity finding.
 
 - Upload measurement, reachability and reliability scores, host choice,
   failover, server state snapshots (spec 04).
-- Lookup network, address sharing, friend relay, hole punching (spec 02).
+- Lookup network, address sharing, hole punching (spec 02).
 - Background mode in the tray.
 - **Security gate:** forged or replayed host and address records rejected
-  (SEC-12 to SEC-14); relay abuse limits tested.
+  (SEC-12, SEC-13).
 - **Exit:** with 5 nodes, killing the host restores voice within 30 seconds; a
   group whose addresses all changed reconnects without a new link.
 

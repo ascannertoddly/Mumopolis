@@ -1,4 +1,4 @@
-//! Experiment 4: how long it takes to publish a record on the BitTorrent DHT
+//! Experiment 3: how long it takes to publish a record on the BitTorrent DHT
 //! and to find it from another home (CON-13). The record holds only a time.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

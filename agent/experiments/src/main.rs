@@ -9,11 +9,8 @@ mod dht;
 mod measure;
 mod punch;
 mod quic;
-mod relay;
 mod stun;
 mod ws;
-
-use std::net::SocketAddr;
 
 use clap::{Args, Parser, Subcommand};
 
@@ -40,7 +37,7 @@ pub struct StunArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Wait for a tester and echo their packets back (experiments 1, 2).
+    /// Wait for a tester and echo their packets back (experiment 1).
     Listen {
         /// UDP port for QUIC; the plain UDP baseline uses the next one.
         #[arg(long, default_value_t = 47800)]
@@ -52,23 +49,10 @@ enum Command {
     Call {
         /// The code that `listen` printed.
         code: String,
-        /// Send QUIC to this address instead (a relay).
-        #[arg(long)]
-        via: Option<String>,
-        /// Also send plain UDP to this address (default: the listener's next port).
-        #[arg(long)]
-        baseline: Option<String>,
         #[arg(long, default_value_t = 30)]
         seconds: u64,
     },
-    /// Forward UDP between a caller and a listener (experiment 2).
-    Relay {
-        #[arg(long, default_value_t = 47900)]
-        port: u16,
-        /// Address of the listener.
-        to: SocketAddr,
-    },
-    /// Echo WebSocket messages on localhost, for a tunnel to expose (3).
+    /// Echo WebSocket messages on localhost, for a tunnel to expose (2).
     WsListen {
         #[arg(long, default_value_t = 47810)]
         port: u16,
@@ -82,12 +66,12 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         seconds: u64,
     },
-    /// Publish and find a test record on the BitTorrent DHT (experiment 4).
+    /// Publish and find a test record on the BitTorrent DHT (experiment 3).
     Dht {
         #[command(subcommand)]
         action: dht::Action,
     },
-    /// Try UDP hole punching with another tester (experiment 5).
+    /// Try UDP hole punching with another tester (experiment 4).
     Punch {
         #[command(flatten)]
         stun: StunArgs,
@@ -103,13 +87,7 @@ async fn main() -> anyhow::Result<()> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     match Cli::parse().command {
         Command::Listen { port, stun } => quic::listen(port, &stun).await,
-        Command::Call {
-            code,
-            via,
-            baseline,
-            seconds,
-        } => quic::call(&code, via.as_deref(), baseline.as_deref(), seconds).await,
-        Command::Relay { port, to } => relay::run(port, to).await,
+        Command::Call { code, seconds } => quic::call(&code, seconds).await,
         Command::WsListen { port } => ws::listen(port).await,
         Command::WsCall {
             url,

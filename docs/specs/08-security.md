@@ -11,7 +11,7 @@ and members' PCs.
   later removed.
 - The host sees who is connected and can technically hear voice (D4). It cannot
   read text.
-- Relays, tunnel companies, STUN servers, DHT nodes, internet providers and the
+- Tunnel companies, STUN servers, DHT nodes, internet providers and the
   local network are not trusted with content.
 - Guests on public servers are hostile until shown otherwise.
 
@@ -37,7 +37,6 @@ IP addresses from other members; a removed member's old copies.
 | SEC-11 | No HTML rendering or remote loading in chat. |
 | SEC-12 | Address and host records are signed, versioned and expire; older sequence numbers are ignored. |
 | SEC-13 | Only an eligible member can claim to host; a false claim cannot grant membership or read text. |
-| SEC-14 | Relays serve members only, with limits. |
 | SEC-15 | Public guest servers are separate processes with no access to group secrets. |
 | SEC-16 | Downloaded tools are verified before running; nothing is downloaded without consent. |
 | SEC-17 | Tunnel tokens are stored encrypted. |
