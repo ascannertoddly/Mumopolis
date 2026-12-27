@@ -3,12 +3,12 @@
 | # | Experiment | Tool checked | Real home networks |
 |---|---|---|---|
 | 1 | Direct QUIC | Virtual LAN | Passed, against a cloud server |
-| 2 | Cloudflare quick tunnel | Local echo only | **Failed to connect** (certificate error) |
+| 2 | Cloudflare quick tunnel | Local echo only | Passed |
 | 3 | Lookup network | Private network on one PC | Passed once; 3-hour check not run |
 | 4 | Hole punching | Two simulated NAT routers | Passed, against a cloud server |
 
 **Exit test** ("added delay under 10 ms on a LAN"): passed on a virtual LAN,
-still to be confirmed on a real one. **Go or no-go for the tunnel:** open.
+still to be confirmed on a real one. **Cloudflare tunnel:** go, as the fallback.
 
 ## Home connection to a cloud server, 2026-12-26
 
@@ -22,15 +22,22 @@ server, judging by its addresses, so none of this is home to home yet.
   | QUIC | 45.06 | 54.11 | 66.01 | 3.78 | 0.1% of 1500 |
   | plain UDP | 44.77 | 53.02 | 66.50 | 3.54 | 0.0% of 1500 |
 
-- **Cloudflare (2):** `ws-call` stopped with `invalid peer certificate:
-  UnknownIssuer`. The cause is not confirmed. The test program trusted only its
-  built-in list of certificate authorities, so something on the home network
-  that intercepts HTTPS (antivirus web scanning, or router or provider
-  security) would produce this. It now also trusts the Windows store and names
-  the certificate's issuer. Run it again.
+- **Cloudflare (2):** 30 s, quick tunnel, WebSocket.
+
+  | p50 ms | p95 ms | p99 ms | Jitter ms | Lost |
+  |---|---|---|---|---|
+  | 52.56 | 60.94 | 89.22 | 4.10 | 0.0% of 1500 |
+
+  That is about 7.5 ms more median round trip than the direct QUIC run, which
+  was a separate run. The first attempt failed with `UnknownIssuer`: a DNS
+  security control on the home network was blocking `cloudflared`'s tunnel
+  addresses. With that fixed it connected, and the certificate came from Google
+  Trust Services. Some members' networks will block the tunnel the same way, so
+  the app has to say so (VOI-3).
 - **Lookup network (3):** joined in 3.1 s, record found in 3.2 s.
-- **Hole punching (4):** succeeded. The home router kept one outside port for
-  all destinations. A cloud server is an easy partner.
+- **Hole punching (4):** succeeded twice, with no port forwarding set up by
+  hand. The home router kept one outside port for all destinations. A cloud
+  server is an easy partner.
 
 ## Virtual network, 2026-12-23
 
