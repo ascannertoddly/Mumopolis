@@ -619,6 +619,14 @@ void MainWindow::updateWindowTitle() {
 		title.replace(tr("Mumble"), QLatin1String("Mumopolis"));
 	}
 	setWindowTitle(title);
+
+	// MUMOPOLIS: no server browser, certificate screens or Mumble update check
+	// (VOI-6).
+	if (Mumopolis::enabled()) {
+		for (QAction *action : { qaServerConnect, qaServerAddToFavorites, qaConfigCert, qaHelpVersionCheck }) {
+			action->setVisible(false);
+		}
+	}
 }
 
 void MainWindow::updateToolbar() {
@@ -1292,6 +1300,11 @@ static void recreateServerHandler() {
 }
 
 void MainWindow::openUrl(const QUrl &url) {
+	// MUMOPOLIS: an invite link (INV-1), before the line below would log it.
+	if (url.scheme() == QLatin1String("mumopolis")) {
+		Mumopolis::openInvite(url.toString());
+		return;
+	}
 	Global::get().l->log(Log::Information,
 						 tr("Opening URL %1").arg(url.toString(QUrl::RemovePassword).toHtmlEscaped()));
 	if (url.scheme() == QLatin1String("file")) {

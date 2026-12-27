@@ -27,6 +27,8 @@ namespace Mumopolis {
 
 namespace {
 	// Written on the main thread, read on the connection's thread.
+	Controller *running = nullptr;
+
 	QMutex pinLock;
 	unsigned short pinnedPort = 0;
 	QByteArray pinnedDigest;
@@ -99,6 +101,12 @@ namespace {
 	}
 } // namespace
 
+void openInvite(const QString &link) {
+	if (running) {
+		running->setUp(link);
+	}
+}
+
 void openEveryDialog(MainWindow *window) {
 	const auto shown = [](const char *name) {
 		QCoreApplication::processEvents();
@@ -156,6 +164,7 @@ Controller::Controller(MainWindow *window) : QObject(window), m_window(window), 
 }
 
 Controller::~Controller() {
+	running    = nullptr;
 	m_stopping = true;
 	// The agent leaves when its input closes, after removing its router
 	// mapping.
@@ -167,6 +176,7 @@ Controller::~Controller() {
 }
 
 void Controller::start(const QString &invite) {
+	running         = this;
 	m_pendingInvite = invite;
 	QStringList arguments{ QLatin1String("--data"), dataDirectory(), QLatin1String("--server"),
 						   program("MUMOPOLIS_SERVER", "mumble-server") };

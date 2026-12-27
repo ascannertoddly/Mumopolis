@@ -5,6 +5,9 @@
 
 #include "About.h"
 
+// MUMOPOLIS:
+#include "mumopolis/Controller.h"
+
 #include "License.h"
 #include "MainWindow.h"
 
@@ -68,6 +71,11 @@ AboutDialog::AboutDialog(QWidget *p) : QDialog(p) {
 #endif // MUMBLE_BUILD_YEAR
 
 	QString aboutText = QString();
+	// MUMOPOLIS: our name, with the credit to Mumble (VOI-7).
+	if (Mumopolis::enabled()) {
+		setWindowTitle(tr("About Mumopolis"));
+		aboutText += QString("<p><b>") + tr("Mumopolis is built on Mumble.") + QString("</b></p>");
+	}
 	aboutText +=
 		QString("<h3>Mumble (%1 %2)</h3>").arg(Version::getRelease()).arg(QString::fromUtf8(MUMBLE_TARGET_ARCH));
 	aboutText += QString("<p>%1</p>").arg(copyrightText);

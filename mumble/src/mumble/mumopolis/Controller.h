@@ -27,6 +27,10 @@ bool isAgentAddress(const QString &host, unsigned short port);
 /// connection's thread.
 bool certificateMatches(const QByteArray &der);
 
+/// Offer to join with an invite link clicked while the app is running (INV-1).
+/// The link holds a secret, so it must not be logged.
+void openInvite(const QString &link);
+
 /// For CI: open the Settings, audio wizard and About windows, and go through
 /// every Settings page. A crash is the failure.
 void openEveryDialog(MainWindow *window);

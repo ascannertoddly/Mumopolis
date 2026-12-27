@@ -78,6 +78,30 @@ async fn read(recv: &mut quinn::RecvStream) -> Option<ToMember> {
     crypto::decode(&body, MAX_STRANGER_FRAME).ok()
 }
 
+/// Whether a peer with no device key gets as far as the host's greeting.
+async fn connects_without_a_key(invite: &Invite) -> bool {
+    let me = Identity::generate();
+    let endpoint = net::endpoint(net::bind(0).unwrap(), &me, false).unwrap();
+    let address = invite
+        .addresses
+        .iter()
+        .find(|a| a.ip().is_loopback())
+        .copied()
+        .unwrap();
+    let Ok(connecting) = endpoint.connect_with(
+        net::keyless_client(),
+        net::dial_address(&endpoint, address),
+        "mumopolis",
+    ) else {
+        return false;
+    };
+    let Ok(Ok(connection)) = timeout(Duration::from_secs(10), connecting).await else {
+        return false;
+    };
+    let greeting = timeout(Duration::from_secs(10), connection.accept_bi()).await;
+    matches!(greeting, Ok(Ok(_)))
+}
+
 /// SEC-1: a refused connection gets no way to the voice server.
 async fn assert_shut_out(connection: quinn::Connection) {
     if let Ok((mut send, mut recv)) = connection.open_bi().await {
@@ -95,7 +119,7 @@ async fn assert_shut_out(connection: quinn::Connection) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sec1_to_sec4_strangers_get_nothing() {
+async fn sec1_to_sec5_strangers_get_nothing() {
     let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
         eprintln!("skipped: MUMBLE_SERVER is not set");
         return;
@@ -117,6 +141,9 @@ async fn sec1_to_sec4_strangers_get_nothing() {
         }
     };
     let invite = Invite::parse(&link).unwrap();
+
+    // SEC-2: a peer that shows no key of its own is turned away.
+    assert!(!connects_without_a_key(&invite).await);
 
     // No invite at all.
     let (connection, answer) = knock(&invite, |_| None).await;
@@ -162,6 +189,31 @@ async fn sec1_to_sec4_strangers_get_nothing() {
         let silence = timeout(Duration::from_secs(3), recv.read_to_end(1024)).await;
         assert!(silence.is_err(), "someone not yet approved got an answer");
     }
+
+    // SEC-3: an invite that has let someone in lets nobody else in.
+    let device = loop {
+        if let Event::Pending { people } = next(&mut events).await {
+            if let Some(person) = people.first() {
+                break person.device.clone();
+            }
+        }
+    };
+    commands.send(Command::Approve { device }).await.unwrap();
+    loop {
+        if matches!(next(&mut events).await, Event::Group { members, .. } if members.len() == 2) {
+            break;
+        }
+    }
+    let (connection, answer) = knock(&invite, |c| {
+        Some(JoinRequest {
+            invite: Invite::secret_id(&invite.secret),
+            proof: invite::proof(&invite.secret, &net::binding(c).unwrap()),
+            name: "Second".into(),
+        })
+    })
+    .await;
+    assert!(matches!(answer, Some(ToMember::Refused(_))));
+    assert_shut_out(connection).await;
 
     // SEC-5: the key file is readable by this user only.
     #[cfg(unix)]

@@ -849,7 +849,9 @@ int main(int argc, char **argv) {
 
 	SocketRPC *srpc = new SocketRPC(QLatin1String("Mumble"));
 
-	Global::get().l->log(Log::Information, MainWindow::tr("Welcome to Mumble."));
+	// MUMOPOLIS: our own name (VOI-7).
+	Global::get().l->log(Log::Information, Mumopolis::enabled() ? MainWindow::tr("Welcome to Mumopolis.")
+																: MainWindow::tr("Welcome to Mumble."));
 
 	Audio::start();
 

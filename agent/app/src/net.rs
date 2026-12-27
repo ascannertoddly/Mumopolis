@@ -198,6 +198,20 @@ fn transport() -> Arc<quinn::TransportConfig> {
     Arc::new(config)
 }
 
+/// For the SEC-2 test: a client that shows no key of its own.
+#[doc(hidden)]
+pub fn keyless_client() -> quinn::ClientConfig {
+    let mut tls = rustls::ClientConfig::builder_with_provider(provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 is supported")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyKey(provider())))
+        .with_no_client_auth();
+    tls.alpn_protocols = vec![ALPN.to_vec()];
+    let tls = QuicClientConfig::try_from(tls).expect("TLS 1.3 suits QUIC");
+    quinn::ClientConfig::new(Arc::new(tls))
+}
+
 /// Bind the one port this PC uses, for both IPv4 and IPv6 (CON-3).
 pub fn bind(port: u16) -> anyhow::Result<UdpSocket> {
     let dual = || -> std::io::Result<UdpSocket> {

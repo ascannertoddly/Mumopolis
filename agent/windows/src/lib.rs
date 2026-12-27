@@ -130,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn id2_protected_data_round_trips_and_is_not_plain() {
+    fn sec5_id2_protected_data_round_trips_and_is_not_plain() {
         let stored = protect(b"a secret key").unwrap();
         assert!(!stored.windows(6).any(|w| w == b"secret"));
         assert_eq!(unprotect(&stored).unwrap(), b"a secret key");
