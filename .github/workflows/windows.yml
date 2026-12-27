@@ -66,7 +66,7 @@ jobs:
             -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_UNITY_BUILD=ON ^
             -DCMAKE_TOOLCHAIN_FILE="%MUMBLE_ENVIRONMENT_DIR%/scripts/buildsystems/vcpkg.cmake" ^
             -DVCPKG_TARGET_TRIPLET=%MUMBLE_VCPKG_TRIPLET% ^
-            -Dstatic=ON -Dbundled-spdlog=OFF -Dbundled-cli11=OFF -Dtests=ON ^
+            -Dsymbols=ON -Dstatic=ON -Dbundled-spdlog=OFF -Dbundled-cli11=OFF -Dtests=ON ^
             -Dice=OFF -Dzeroconf=OFF -Doverlay=OFF -Dasio=OFF -Dg15=OFF ^
             -Denable-mysql=OFF -Denable-postgresql=OFF || exit /b 1
           cmake --build build/mumble || exit /b 1
