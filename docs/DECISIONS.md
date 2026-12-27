@@ -19,6 +19,10 @@
 | D13 | The upload needed by large groups is acceptable. A paid dedicated host may be added later, for large groups, poor connections or hosting chats. Not in version 1. |
 | D14 | Pinggy will not be implemented, in version 1 or later. Cloudflare is the only tunnel (2026-12-26). |
 | D15 | No relaying through friends. Everyone must be able to reach the host, so the host is chosen for that (spec 04, HST-4). Replaces the relay step in D3 (2026-12-26). |
+| D16 | A group's voice setup follows whichever PC is hosting. Members host while the creator is offline, and one PC can host several groups (2026-12-27). |
+| D17 | A friend's PC can host a group its owner is not in, and the owner can turn this off (spec 09, 2026-12-27). |
+| D18 | Look into friends of friends hosting. Outcome: possible, included as an opt-in, two-way option (spec 09, LND-9 to LND-11). |
+| D19 | A PC outside the group may host although its owner could listen to voice. The group is warned; voice is not end to end encrypted in version 1 (LND-13, 2026-12-27). |
 
 ### Outcome of the condition in D12
 
@@ -54,3 +58,7 @@ that builds it.
 | A8 | Voice starts at 40 kbit/s (Mumble's client default). | Mumble's server default (558 kbit/s) is an upper limit, not a sensible starting quality. |
 | A9 | The base is Mumble's 1.6.x branch (commit in `docs/upstream-changes.md`), not the 1.5.x stable releases. | 1.6 reworks the server database, which the fork would otherwise have to move to later. It was at release candidate 2 when imported. |
 | A10 | Agent TLS uses the aws-lc-rs library with post-quantum key exchange preferred. | It is rustls's supported default; the older `ring` provider is deprecated there. |
+| A14 | The voice setup is stored as admin-signed changes in the group log, not as copies of the host's database. | A host that is not a member or not an admin cannot alter it, and changes made while apart merge instead of being dropped. It needs the client to send room and permission changes to its agent. |
+| A15 | Lending to friends is on by default; friends of friends is off. | The request asks for a setting that can be turned off; strangers are a bigger step. |
+| A16 | A friend is anyone who shares a group with you; there is no friend list. | Nothing extra to set up. |
+| A17 | A PC is set up to stand by in advance, by any member who is its owner's friend. | It must work when the creator is offline. |

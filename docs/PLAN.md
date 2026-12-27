@@ -62,22 +62,28 @@ not start the next one with an open high-severity finding.
 ### M3: Staying up
 
 - Upload measurement, reachability and reliability scores, host choice,
-  failover, server state snapshots (spec 04).
+  failover (spec 04).
+- Voice setup kept in the group log, so it follows the host (HST-11).
+- Members host while the creator is offline; one PC hosts several groups
+  (HST-12 to HST-16).
 - Lookup network, address sharing, hole punching (spec 02).
 - Background mode in the tray.
 - **Security gate:** forged or replayed host and address records rejected
-  (SEC-12, SEC-13).
-- **Exit:** with 5 nodes, killing the host restores voice within 30 seconds; a
-  group whose addresses all changed reconnects without a new link.
+  (SEC-12, SEC-13); groups on one PC kept apart (SEC-25).
+- **Exit:** with 5 nodes, killing the host restores voice within 30 seconds with
+  rooms and permissions intact; a group whose addresses all changed reconnects
+  without a new link; one PC hosts three groups whose members cannot see each
+  other.
 
 ### M4: Reach and extras
 
 - Cloudflare tunnel with one-click setup (spec 02).
 - Temporary public servers for guests; several servers per group (spec 04).
+- Lending PCs to friends, then to friends of friends (spec 09).
 - Second device with a one-time code (spec 03).
 - Remaining Mumble features checked against spec 05.
-- **Security gate:** SEC-15 to SEC-19; a public guest server cannot reach any
-  private group data; downloaded tools are verified.
+- **Security gate:** SEC-15 to SEC-19 and SEC-22 to SEC-24; a public guest
+  server cannot reach any private group data; downloaded tools are verified.
 - **Exit:** every row of the traceability table below has a passing test.
 
 ### M5: Release version 1
@@ -110,7 +116,9 @@ It would be optional, so groups without it still need no hosted server.
 
 | Risk | Effect | Answer |
 |---|---|---|
-| Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel | Say so in the wizard; offer a Cloudflare tunnel |
+| Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel or a lent PC | Say so in the wizard; offer a Cloudflare tunnel; lent PCs (spec 09) |
+| A lent PC belongs to someone the members do not know | Could listen to voice; sees IP addresses; could disrupt | Two-way permission, a warning that they could listen, friends of friends off by default (spec 09) |
+| One PC hosting several groups runs out of upload | Choppy voice for all of them | Owner's limits; hosts advertise what is left (HST-15) |
 | All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Accepted (D13). Choose the host by upload; lower bitrate automatically; warn |
 | Unsigned installer | Windows warns "protected your PC"; some will stop | Explain in the download instructions; sign after release |
 | Free tunnels are temporary | Addresses change | Reconnect and republish automatically; tunnels stay a fallback |
@@ -125,6 +133,8 @@ It would be optional, so groups without it still need no hosted server.
 | Local Mumble server, several servers | 04 | M1, M4 |
 | Upload test, disconnect tracking, reachability | 04 | M3 |
 | Best node hosts, failover, cluster recovery | 04, 02 | M3 |
+| Voice setup follows the host; several groups on one PC | 04 | M3 |
+| Friends and friends of friends lend their PCs | 09 | M4 |
 | Private to the group, validated users, re-invite | 03 | M1 |
 | UPnP, Cloudflare, or local only | 02 | M1, M4 |
 | Tracking changed addresses and tunnel URLs | 02 | M3 |
