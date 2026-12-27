@@ -325,7 +325,11 @@ async fn m1_invite_approve_talk_chat_remove() {
     let mut ann = start(dir, &server);
     ann.send(Command::Open { group }).await;
     ann.voice().await;
-    bob.voice().await;
+    // Bob must find the new host on the same port.
+    bob.until("reconnection", |e| {
+        matches!(e, Event::Voice { .. }).then_some(())
+    })
+    .await;
 
     // Removal ends Bob's access (INV-4).
     let bob_id = members.iter().find(|m| m.0 == "Bob").unwrap().1.clone();

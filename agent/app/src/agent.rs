@@ -186,6 +186,18 @@ fn dismiss(tasks: &mut JoinSet<()>, peer: Peer, message: &ToMember) {
     });
 }
 
+/// Members look for us on the port we had last time, so give a socket that is
+/// still closing a moment before settling for another.
+async fn bind_remembered(port: u16) -> anyhow::Result<std::net::UdpSocket> {
+    for _ in 0..30 {
+        if let Ok(socket) = net::bind(port) {
+            return Ok(socket);
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    net::bind(0)
+}
+
 /// Accept connections to the group we host.
 async fn accept(endpoint: Endpoint, host: DeviceCert, inbox: Inbox) {
     let slots = Arc::new(Semaphore::new(MAX_HANDSHAKES));
@@ -376,6 +388,10 @@ impl Agent {
         if let Some(session) = self.session.take() {
             session.endpoint.close(0u8.into(), b"goodbye");
             let _ = timeout(Duration::from_secs(1), session.endpoint.wait_idle()).await;
+            // Let go of the port before anything opens it again.
+            let mut tasks = session.tasks;
+            tasks.shutdown().await;
+            drop(session.endpoint);
             if let Role::Host(hosting) = session.role {
                 if let Some(mapping) = hosting.mapping {
                     mapping.close().await;
@@ -466,7 +482,7 @@ impl Agent {
     /// The socket, and the addresses others might reach it on.
     async fn listen(&self) -> anyhow::Result<(Endpoint, Vec<SocketAddr>, Option<Mapping>)> {
         let port = self.store.port()?;
-        let socket = net::bind(port).or_else(|_| net::bind(0))?;
+        let socket = bind_remembered(port).await?;
         let port = socket.local_addr()?.port();
         let mut addresses = self.options.advertise.clone();
         // Port 0 in an extra address means "the port in use".
