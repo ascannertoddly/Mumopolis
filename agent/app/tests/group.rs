@@ -1,0 +1,341 @@
+//! Whole agents on one PC with a real Mumble server: create, invite, approve,
+//! talk, chat, remove. Set MUMBLE_SERVER to the server program to run it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use mumo_agent::agent::{Agent, Options};
+use mumo_agent::control::{Command, Event};
+use mumo_agent::store::{FilePermissions, Store};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use tokio_rustls::client::TlsStream;
+
+struct Node {
+    commands: mpsc::Sender<Command>,
+    events: mpsc::UnboundedReceiver<Event>,
+    task: JoinHandle<()>,
+    dir: PathBuf,
+}
+
+fn start(dir: PathBuf, server: &Path) -> Node {
+    let store = Store::open(&dir, Box::new(FilePermissions)).unwrap();
+    let options = Options {
+        server: Some(server.to_owned()),
+        local_only: true,
+        stun_servers: Vec::new(),
+        advertise: vec!["127.0.0.1:0".parse().unwrap()],
+    };
+    let (events, received) = mpsc::unbounded_channel();
+    let (commands, incoming) = mpsc::channel(16);
+    let agent = Agent::new(store, options, events).unwrap();
+    Node {
+        commands,
+        events: received,
+        task: tokio::spawn(agent.run(incoming)),
+        dir,
+    }
+}
+
+impl Node {
+    async fn send(&self, command: Command) {
+        self.commands.send(command).await.unwrap();
+    }
+
+    /// The next event that `pick` accepts.
+    async fn until<T>(&mut self, what: &str, mut pick: impl FnMut(Event) -> Option<T>) -> T {
+        let wait = async {
+            loop {
+                let event = self.events.recv().await.expect("the agent stopped");
+                if let Event::Error { message } = &event {
+                    eprintln!("error event while waiting for {what}: {message}");
+                }
+                if let Some(found) = pick(event) {
+                    return found;
+                }
+            }
+        };
+        timeout(Duration::from_secs(30), wait)
+            .await
+            .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+    }
+
+    async fn voice(&mut self) -> Voice {
+        self.until("voice", |e| match e {
+            Event::Voice {
+                address,
+                port,
+                password,
+                server_certificate,
+            } => Some(Voice {
+                address: format!("{address}:{port}"),
+                password,
+                certificate: server_certificate,
+            }),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn invite(&mut self) -> String {
+        self.send(Command::Invite {}).await;
+        self.until("invite", |e| match e {
+            Event::Invite { link, .. } => Some(link),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn members(&mut self, count: usize) -> Vec<(String, String)> {
+        self.until("members", |e| match e {
+            Event::Group { members, .. } if members.len() == count => {
+                Some(members.into_iter().map(|m| (m.name, m.person)).collect())
+            }
+            _ => None,
+        })
+        .await
+    }
+
+    async fn chat(&mut self) -> (String, String) {
+        self.until("chat", |e| match e {
+            Event::Chat { name, text, .. } => Some((name, text)),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn stop(self) -> PathBuf {
+        self.send(Command::Quit {}).await;
+        self.task.await.unwrap();
+        self.dir
+    }
+}
+
+struct Voice {
+    address: String,
+    password: String,
+    certificate: String,
+}
+
+/// Accepts the server's certificate; the test compares its hash afterwards,
+/// as the client will.
+#[derive(Debug)]
+struct Any;
+
+impl ServerCertVerifier for Any {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::aws_lc_rs::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// Just enough of a Mumble client: log in, then send and receive voice over
+/// the control stream.
+struct Mumble(TlsStream<TcpStream>);
+
+const UDP_TUNNEL: u16 = 1;
+const AUTHENTICATE: u16 = 2;
+const SERVER_SYNC: u16 = 5;
+
+impl Mumble {
+    async fn login(voice: &Voice, name: &str) -> Self {
+        let pair = rcgen::generate_simple_self_signed(vec![name.to_owned()]).unwrap();
+        let key = PrivatePkcs8KeyDer::from(pair.signing_key.serialize_der());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Any))
+            .with_client_auth_cert(vec![pair.cert.der().clone()], key.into())
+            .unwrap();
+        let tcp = TcpStream::connect(&voice.address).await.unwrap();
+        let stream = tokio_rustls::TlsConnector::from(Arc::new(tls))
+            .connect(ServerName::try_from("localhost").unwrap(), tcp)
+            .await
+            .unwrap();
+        let der = &stream.get_ref().1.peer_certificates().unwrap()[0];
+        assert_eq!(hex::encode(Sha256::digest(der)), voice.certificate);
+
+        let mut client = Self(stream);
+        let mut authenticate = Vec::new();
+        for (tag, text) in [(0x0a, name), (0x12, voice.password.as_str())] {
+            authenticate.extend([tag, u8::try_from(text.len()).unwrap()]);
+            authenticate.extend(text.as_bytes());
+        }
+        // opus = true
+        authenticate.extend([0x28, 1]);
+        client.write(AUTHENTICATE, &authenticate).await;
+        client.expect(SERVER_SYNC).await;
+        client
+    }
+
+    async fn write(&mut self, kind: u16, body: &[u8]) {
+        let mut message = kind.to_be_bytes().to_vec();
+        message.extend(u32::try_from(body.len()).unwrap().to_be_bytes());
+        message.extend(body);
+        self.0.write_all(&message).await.unwrap();
+    }
+
+    async fn expect(&mut self, kind: u16) -> Vec<u8> {
+        let read = async {
+            loop {
+                let got = self.0.read_u16().await.expect("the server hung up");
+                let mut body = vec![0; self.0.read_u32().await.unwrap() as usize];
+                self.0.read_exact(&mut body).await.unwrap();
+                assert_ne!(got, 4, "the server rejected the login");
+                if got == kind {
+                    return body;
+                }
+            }
+        };
+        timeout(Duration::from_secs(10), read)
+            .await
+            .expect("no such message from the server")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m1_invite_approve_talk_chat_remove() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    let mut ann = start(root.join("ann"), &server);
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let ann_voice = ann.voice().await;
+    let link = ann.invite().await;
+
+    // Bob asks to join and sees nothing of the group until approved (INV-2).
+    let mut bob = start(root.join("bob"), &server);
+    bob.send(Command::Join {
+        link: link.clone(),
+        my_name: "Bob".into(),
+    })
+    .await;
+    let code = bob
+        .until("a code", |e| match e {
+            Event::Waiting { code } => Some(code),
+            Event::Group { .. } | Event::Voice { .. } => panic!("told too much"),
+            _ => None,
+        })
+        .await;
+    let request = ann
+        .until("a request", |e| match e {
+            Event::Pending { mut people } if !people.is_empty() => Some(people.remove(0)),
+            _ => None,
+        })
+        .await;
+    assert_eq!((request.name.as_str(), &request.code), ("Bob", &code));
+
+    // SEC-3: the same link does not work for a second person.
+    let mut eve = start(root.join("eve"), &server);
+    eve.send(Command::Join {
+        link: link.clone(),
+        my_name: "Eve".into(),
+    })
+    .await;
+    eve.until("a refusal", |e| match e {
+        Event::Offline { .. } => Some(()),
+        Event::Group { .. } | Event::Voice { .. } | Event::Waiting { .. } => panic!("let in"),
+        _ => None,
+    })
+    .await;
+
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    let bob_voice = bob.voice().await;
+    let members = bob.members(2).await;
+    assert_eq!(bob_voice.certificate, ann_voice.certificate);
+
+    // Voice: from Bob through both agents to the server, and on to Ann.
+    let mut ann_mumble = Mumble::login(&ann_voice, "Ann").await;
+    let mut bob_mumble = Mumble::login(&bob_voice, "Bob").await;
+    // Legacy Opus packet: header, sequence number, length, data.
+    bob_mumble
+        .write(UDP_TUNNEL, &[0x80, 1, 5, b'h', b'e', b'l', b'l', b'o'])
+        .await;
+    let heard = ann_mumble.expect(UDP_TUNNEL).await;
+    assert!(heard.ends_with(b"hello"), "{heard:?}");
+
+    // Chat both ways.
+    bob.send(Command::Chat {
+        channel: 0,
+        text: "hi Ann".into(),
+    })
+    .await;
+    assert_eq!(ann.chat().await, ("Bob".into(), "hi Ann".into()));
+    ann.send(Command::Chat {
+        channel: 0,
+        text: "hi Bob".into(),
+    })
+    .await;
+    // Bob also sees his own line first.
+    assert_eq!(bob.chat().await.1, "hi Ann");
+    assert_eq!(bob.chat().await, ("Ann".into(), "hi Bob".into()));
+
+    // The host restarts; Bob finds it again without a new link.
+    let dir = ann.stop().await;
+    drop(ann_mumble);
+    let group = hex::encode(mumo_core::invite::Invite::parse(&link).unwrap().group);
+    let mut ann = start(dir, &server);
+    ann.send(Command::Open { group }).await;
+    ann.voice().await;
+    bob.voice().await;
+
+    // Removal ends Bob's access (INV-4).
+    let bob_id = members.iter().find(|m| m.0 == "Bob").unwrap().1.clone();
+    ann.send(Command::Remove { person: bob_id }).await;
+    ann.members(1).await;
+    bob.until("removal", |e| matches!(e, Event::Removed {}).then_some(()))
+        .await;
+
+    for node in [ann, bob, eve] {
+        node.stop().await;
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

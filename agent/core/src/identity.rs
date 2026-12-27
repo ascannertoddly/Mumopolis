@@ -20,7 +20,9 @@ pub fn check_name(name: &str) -> Result<()> {
     let ok = !name.trim().is_empty()
         && name.trim() == name
         && name.len() <= MAX_NAME
-        && !name.chars().any(|c| c.is_control() || is_direction_override(c));
+        && !name
+            .chars()
+            .any(|c| c.is_control() || is_direction_override(c));
     ok.then_some(()).ok_or(Error::Malformed)
 }
 

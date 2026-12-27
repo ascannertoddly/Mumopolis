@@ -25,8 +25,10 @@
   forwards to wherever the host is, so failover is a reconnect to the same
   local address. The server's TLS passes through unchanged and the client
   checks the certificate fingerprint named in the signed host record.
-- **ARC-5** Client and agent talk over a named pipe readable only by the
-  current Windows user, with a per-launch token. The protocol is versioned.
+- **ARC-5** The client starts the agent and they talk over its standard input
+  and output, one JSON message per line, so no other program can reach it. When
+  the agent can outlive the client (VOI-4, M3) this becomes a named pipe
+  readable only by the current Windows user, with a per-launch token.
 
 ## Why a separate agent
 

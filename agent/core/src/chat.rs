@@ -113,7 +113,10 @@ mod tests {
         let envelope = write(&log, &ann, 0, 1, "secret plans").unwrap();
         assert!(!envelope.data.windows(6).any(|w| w == b"secret"));
         let message = read(&log, &bob, &envelope).unwrap();
-        assert_eq!((message.name.as_str(), message.text.as_str()), ("Ann", "secret plans"));
+        assert_eq!(
+            (message.name.as_str(), message.text.as_str()),
+            ("Ann", "secret plans")
+        );
         assert!(read(&log, &Identity::generate(), &envelope).is_err());
 
         log.remove(&ann, bob.person_id()).unwrap();

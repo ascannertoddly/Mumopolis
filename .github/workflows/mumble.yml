@@ -7,6 +7,7 @@ on:
       - "mumble/**"
       - ".gitmodules"
       - "tests/**"
+      - "agent/**"
       - ".github/workflows/mumble.yml"
   workflow_dispatch:
 
@@ -53,6 +54,12 @@ jobs:
 
       - name: Upstream tests
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/mumble --output-on-failure
+
+      - name: Agent tests with the real voice server
+        working-directory: agent
+        run: |
+          rustup show
+          MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" cargo test --locked -p mumo-agent
 
       - name: SEC-20 idle traffic check
         run: sudo tests/sec20_idle_capture.sh build/mumble

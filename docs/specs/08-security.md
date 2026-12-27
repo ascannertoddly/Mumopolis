@@ -29,7 +29,7 @@ IP addresses from other members; a removed member's old copies.
 | SEC-3 | Invites are single use, expire and need admin approval. |
 | SEC-4 | Unauthenticated peers get tight limits on size, rate and connection count. |
 | SEC-5 | Private keys and database keys are protected by DPAPI and never logged or sent in clear. |
-| SEC-6 | The client-agent pipe accepts only the current user. |
+| SEC-6 | The client-agent channel accepts only the current user (ARC-5). |
 | SEC-7 | The server never receives message text in private groups. |
 | SEC-8 | Stored history, files and server copies are encrypted. |
 | SEC-9 | Removal rotates the group key and rendezvous secret before new messages are sent. |

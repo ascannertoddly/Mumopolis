@@ -71,10 +71,18 @@ pub enum Action {
         key: KeyShare,
     },
     /// INV-4: carries the new group key for those who remain.
-    Remove { person: PersonId, key: KeyShare },
-    SetAdmin { person: PersonId, admin: bool },
+    Remove {
+        person: PersonId,
+        key: KeyShare,
+    },
+    SetAdmin {
+        person: PersonId,
+        admin: bool,
+    },
     /// A new key without a removal, after concurrent changes.
-    Rotate { key: KeyShare },
+    Rotate {
+        key: KeyShare,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +110,11 @@ impl SignedOp {
         let body = crypto::encode(body);
         let signature = crypto::sign(&identity.device_key(), PURPOSE, &body);
         Self { body, signature }
+    }
+
+    /// The device that signed it, after checking that it did.
+    pub fn author(&self) -> Result<DeviceId> {
+        Ok(self.open()?.author.device)
     }
 
     pub fn id(&self) -> OpId {
@@ -329,7 +342,9 @@ impl Log {
         let mut valid = BTreeSet::new();
         for id in &order {
             let past = &self.nodes[id].ancestors;
-            let before = order.iter().filter(|o| past.contains(*o) && valid.contains(*o));
+            let before = order
+                .iter()
+                .filter(|o| past.contains(*o) && valid.contains(*o));
             let state = self.apply(before.copied());
             if self.allowed(state.as_ref(), id) {
                 valid.insert(*id);
@@ -356,7 +371,11 @@ impl Log {
             } => Some(*person),
             _ => None,
         };
-        let mut strikes: Vec<OpId> = valid.iter().copied().filter(|id| target(id).is_some()).collect();
+        let mut strikes: Vec<OpId> = valid
+            .iter()
+            .copied()
+            .filter(|id| target(id).is_some())
+            .collect();
         strikes.sort_by_key(|id| (seniority(id), self.nodes[id].depth, *id));
         let mut accepted: Vec<OpId> = Vec::new();
         for id in strikes {
@@ -529,7 +548,12 @@ impl Log {
     }
 
     /// INV-2: admit a person, giving their device the current key.
-    pub fn admit(&mut self, identity: &Identity, name: &str, device: DeviceCert) -> Result<SignedOp> {
+    pub fn admit(
+        &mut self,
+        identity: &Identity,
+        name: &str,
+        device: DeviceCert,
+    ) -> Result<SignedOp> {
         check_name(name)?;
         device.verify()?;
         let state = self.state();

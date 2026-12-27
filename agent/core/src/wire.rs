@@ -45,7 +45,9 @@ pub enum ToHost {
 #[derive(Serialize, Deserialize)]
 pub enum ToMember {
     /// Sent first, so that the member can check who is hosting.
-    Hello { device: DeviceCert },
+    Hello {
+        device: DeviceCert,
+    },
     /// INV-2: nothing about the group until an admin approves.
     Waiting,
     Refused,
@@ -53,6 +55,9 @@ pub enum ToMember {
     Welcome {
         ops: Vec<SignedOp>,
         server_password: String,
+        server_certificate: Hash,
+        /// Where to find the host next time.
+        addresses: Vec<std::net::SocketAddr>,
     },
     Ops(Vec<SignedOp>),
     /// People waiting for approval. Sent to admins only.
@@ -64,7 +69,10 @@ pub enum ToMember {
 /// A length-prefixed frame.
 pub fn frame<T: Serialize>(message: &T) -> Vec<u8> {
     let body = crypto::encode(message);
-    let mut out = u32::try_from(body.len()).unwrap_or(u32::MAX).to_be_bytes().to_vec();
+    let mut out = u32::try_from(body.len())
+        .unwrap_or(u32::MAX)
+        .to_be_bytes()
+        .to_vec();
     out.extend(body);
     out
 }

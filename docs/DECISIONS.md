@@ -54,3 +54,6 @@ that builds it.
 | A8 | Voice starts at 40 kbit/s (Mumble's client default). | Mumble's server default (558 kbit/s) is an upper limit, not a sensible starting quality. |
 | A9 | The base is Mumble's 1.6.x branch (commit in `docs/upstream-changes.md`), not the 1.5.x stable releases. | 1.6 reworks the server database, which the fork would otherwise have to move to later. It was at release candidate 2 when imported. |
 | A10 | Agent TLS uses the aws-lc-rs library with post-quantum key exchange preferred. | It is rustls's supported default; the older `ring` provider is deprecated there. |
+| A11 | The client and agent talk over the agent's standard input and output until the background mode arrives (ARC-5). | Only the client that started the agent can reach it, with no pipe permissions or tokens to get wrong. |
+| A12 | In M1 only the hosting PC creates invites, and one group is open at a time. | Both are lifted with host records (M3) and several hosted servers (M4). |
+| A13 | If two admins remove each other while apart, the longer-standing one wins. | Otherwise a removed admin could remove others by building on an old copy of the group. |

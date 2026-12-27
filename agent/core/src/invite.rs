@@ -53,9 +53,7 @@ impl Invite {
             return Err(Error::TooLarge);
         }
         let data = link.strip_prefix(PREFIX).ok_or(Error::Malformed)?;
-        let bytes = URL_SAFE_NO_PAD
-            .decode(data)
-            .map_err(|_| Error::Malformed)?;
+        let bytes = URL_SAFE_NO_PAD.decode(data).map_err(|_| Error::Malformed)?;
         let [VERSION, rest @ ..] = bytes.as_slice() else {
             return Err(Error::Malformed);
         };
@@ -77,6 +75,11 @@ impl Invite {
 pub fn proof(secret: &[u8; 16], binding: &[u8; 32]) -> Hash {
     let key = crypto::hash("mumopolis v1 invite proof", secret);
     *blake3::keyed_hash(&key, binding).as_bytes()
+}
+
+/// Compares in constant time.
+pub fn check_proof(secret: &[u8; 16], binding: &[u8; 32], given: &Hash) -> bool {
+    blake3::Hash::from(proof(secret, binding)) == blake3::Hash::from(*given)
 }
 
 /// Six digits that the newcomer reads to the admin, so that the admin knows
