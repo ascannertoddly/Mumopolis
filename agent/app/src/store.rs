@@ -31,6 +31,28 @@ impl Protector for FilePermissions {
     }
 }
 
+/// ID-2: Windows' data protection, tied to the signed-in user.
+#[cfg(windows)]
+pub struct Dpapi;
+
+#[cfg(windows)]
+impl Protector for Dpapi {
+    fn protect(&self, plain: &[u8]) -> anyhow::Result<Vec<u8>> {
+        Ok(mumo_windows::protect(plain)?)
+    }
+    fn unprotect(&self, stored: &[u8]) -> anyhow::Result<Vec<u8>> {
+        Ok(mumo_windows::unprotect(stored)?)
+    }
+}
+
+/// The protection this system offers.
+pub fn system_protector() -> Box<dyn Protector> {
+    #[cfg(windows)]
+    return Box::new(Dpapi);
+    #[cfg(not(windows))]
+    Box::new(FilePermissions)
+}
+
 /// An invite this host has handed out (SEC-3).
 #[derive(Clone, Serialize, Deserialize)]
 pub struct IssuedInvite {

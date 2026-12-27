@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "mumble/**"
+      - "agent/**"
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -70,6 +71,19 @@ jobs:
           cmake --build build/mumble || exit /b 1
           ctest --test-dir build/mumble --output-on-failure || exit /b 1
 
+      - name: Build and test the agent with the real voice server
+        working-directory: agent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          # No Visual C++ runtime download needed.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup show
+          export MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server.exe"
+          cargo test --locked --release -p mumo-core -p mumo-windows -p mumo-agent
+          cargo build --locked --release -p mumo-agent
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mumopolis-windows-test-build
@@ -77,5 +91,6 @@ jobs:
             build/mumble/*.exe
             build/mumble/*.dll
             build/mumble/plugins/*.dll
+            agent/target/release/mumo-agent.exe
             THIRD_PARTY_NOTICES.md
           retention-days: 14

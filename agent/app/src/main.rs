@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use mumo_agent::agent::{Agent, Options};
 use mumo_agent::control::{Command, Event, MAX_LINE};
-use mumo_agent::store::{FilePermissions, Store};
+use mumo_agent::store::{system_protector, Store};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
@@ -62,7 +62,7 @@ fn read_commands(commands: &mpsc::Sender<Command>, events: &mpsc::UnboundedSende
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    let store = Store::open(&args.data, Box::new(FilePermissions))?;
+    let store = Store::open(&args.data, system_protector())?;
     let options = Options {
         server: args.server,
         local_only: args.local_only,

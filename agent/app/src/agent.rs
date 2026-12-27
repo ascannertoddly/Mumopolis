@@ -21,6 +21,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::control::{Command, Event, GroupSummary, MemberInfo, PendingInfo};
 use crate::forward::{self, LocalPort, Upstream};
+use crate::portmap::Mapping;
 use crate::server::Server;
 use crate::store::{Group, IssuedInvite, Store};
 use crate::{net, stun};
@@ -96,6 +97,7 @@ struct Hosting {
     addresses: Vec<SocketAddr>,
     peers: HashMap<u64, Peer>,
     next_peer: u64,
+    mapping: Option<Mapping>,
 }
 
 #[derive(Default)]
@@ -374,6 +376,11 @@ impl Agent {
         if let Some(session) = self.session.take() {
             session.endpoint.close(0u8.into(), b"goodbye");
             let _ = timeout(Duration::from_secs(1), session.endpoint.wait_idle()).await;
+            if let Role::Host(hosting) = session.role {
+                if let Some(mapping) = hosting.mapping {
+                    mapping.close().await;
+                }
+            }
         }
         self.sessions += 1;
     }
@@ -457,7 +464,7 @@ impl Agent {
     }
 
     /// The socket, and the addresses others might reach it on.
-    async fn listen(&self) -> anyhow::Result<(Endpoint, Vec<SocketAddr>)> {
+    async fn listen(&self) -> anyhow::Result<(Endpoint, Vec<SocketAddr>, Option<Mapping>)> {
         let port = self.store.port()?;
         let socket = net::bind(port).or_else(|_| net::bind(0))?;
         let port = socket.local_addr()?.port();
@@ -469,17 +476,26 @@ impl Agent {
         addresses.extend(net::local_addresses(port));
         socket.set_nonblocking(true)?;
         let socket = tokio::net::UdpSocket::from_std(socket)?;
+        let mut mapping = None;
         if !self.options.local_only {
+            let mut outside = None;
             for server in &self.options.stun_servers {
-                if let Some(outside) = stun::query(&socket, server).await {
-                    addresses.push(outside);
+                outside = stun::query(&socket, server).await;
+                if outside.is_some() {
                     break;
                 }
             }
+            mapping = Mapping::open(port).await;
+            if let Some(mapping) = &mapping {
+                // The forwarded port on the router's outside address.
+                let ip = mapping.external_ip.or(outside.map(|a| a.ip()));
+                addresses.extend(ip.map(|ip| SocketAddr::new(ip, mapping.external_port)));
+            }
+            addresses.extend(outside);
         }
         addresses.dedup();
         let endpoint = net::endpoint(socket.into_std()?, &self.identity, true)?;
-        Ok((endpoint, addresses))
+        Ok((endpoint, addresses, mapping))
     }
 
     async fn open(&mut self, group: Group) -> anyhow::Result<()> {
@@ -504,7 +520,7 @@ impl Agent {
                 .context("this PC has no voice server program")?;
             let dir = self.store.group_dir(&group.id);
             let server = Server::start(&program, &dir, &group.server_password).await?;
-            let (endpoint, addresses) = self.listen().await?;
+            let (endpoint, addresses, mapping) = self.listen().await?;
             tasks.spawn(accept(endpoint.clone(), self.identity.device_cert(), inbox));
             upstream.send_replace(Upstream::Server(server.address));
             let hosting = Box::new(Hosting {
@@ -512,6 +528,7 @@ impl Agent {
                 addresses,
                 peers: HashMap::new(),
                 next_peer: 0,
+                mapping,
             });
             (Role::Host(hosting), endpoint)
         } else {

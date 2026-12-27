@@ -18,6 +18,8 @@ pub struct Server {
     /// SHA-256 of the server's certificate, which members' clients check.
     pub certificate: [u8; 32],
     _child: Child,
+    #[cfg(windows)]
+    _group: mumo_windows::KillTogether,
 }
 
 /// Each voice stream's cap in bits per second, enough for the 96 kbit/s top
@@ -57,7 +59,8 @@ impl Server {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&ini, std::fs::Permissions::from_mode(0o600))?;
         }
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .arg("-i")
             .arg(&ini)
             .arg("--foreground")
@@ -65,9 +68,23 @@ impl Server {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        // No console window.
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let mut child = command
             .spawn()
             .context("could not start the voice server")?;
+        // Without this a crashed agent would leave the server running.
+        #[cfg(windows)]
+        let group = {
+            let group = mumo_windows::KillTogether::new()?;
+            if let Some(handle) = child.raw_handle() {
+                // SAFETY: the child is running and owns the handle.
+                group.add(unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(handle) })?;
+            }
+            group
+        };
 
         let address = SocketAddr::from(([127, 0, 0, 1], port));
         for _ in 0..100 {
@@ -79,6 +96,8 @@ impl Server {
                     address,
                     certificate,
                     _child: child,
+                    #[cfg(windows)]
+                    _group: group,
                 });
             }
             tokio::time::sleep(Duration::from_millis(100)).await;

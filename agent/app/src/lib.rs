@@ -5,6 +5,7 @@ pub mod agent;
 pub mod control;
 mod forward;
 pub mod net;
+mod portmap;
 mod server;
 pub mod store;
 mod stun;

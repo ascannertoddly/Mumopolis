@@ -12,7 +12,10 @@ clap = { version = "4.6.10", features = ["derive"] }
 getrandom = "0.4.4"
 hex = "0.4.3"
 if-addrs = "0.16.0"
+igd-next = { version = "0.18.0", default-features = false, features = ["aio_tokio"] }
+crab_nat = "0.8.2"
 mumo-core = { version = "0.1.0", path = "../core" }
+netdev = { version = "0.48.1", default-features = false, features = ["gateway"] }
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 rcgen = "0.14.12"
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "prefer-post-quantum"] }
@@ -24,6 +27,9 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "t
 tokio-rustls = { version = "0.26.6", default-features = false }
 x509-parser = "0.18.1"
 zeroize = "1.9.2"
+
+[target.'cfg(windows)'.dependencies]
+mumo-windows = { version = "0.1.0", path = "../windows" }
 
 [dev-dependencies]
 hex = "0.4.3"
