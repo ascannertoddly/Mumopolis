@@ -9,8 +9,10 @@ and members' PCs.
 
 - Members are invited friends, but a member may be careless, compromised or
   later removed.
-- The host sees who is connected and can technically hear voice (D4). It cannot
-  read text.
+- The host sees who is connected and cannot read text. It can technically hear
+  voice (D4).
+- A PC lent by a non-member (spec 09) cannot read chat but can technically
+  hear voice; the group accepts this with a warning (D19).
 - Tunnel companies, STUN servers, DHT nodes, internet providers and the
   local network are not trusted with content.
 - Guests on public servers are hostile until shown otherwise.
@@ -18,13 +20,14 @@ and members' PCs.
 ## Not protected
 
 A member recording what they can hear or see; malware on a member's PC; hiding
-IP addresses from other members; a removed member's old copies.
+IP addresses from other members or from a PC lent to the group; a removed
+member's old copies.
 
 ## Requirements
 
 | ID | Requirement |
 |---|---|
-| SEC-1 | Only keys in the membership log reach a group server or its data. The server listens on localhost only. |
+| SEC-1 | Only keys in the membership log reach a group server or its data, except that a stand-by PC runs the server with what LND-12 allows. The server listens on localhost only. |
 | SEC-2 | All network traffic between agents is encrypted and authenticated in both directions. |
 | SEC-3 | Invites are single use, expire and need admin approval. |
 | SEC-4 | Unauthenticated peers get tight limits on size, rate and connection count. |
@@ -36,7 +39,7 @@ IP addresses from other members; a removed member's old copies.
 | SEC-10 | Received files and names are treated as hostile: no path use, size and type limits, images re-encoded, marked as downloaded from the internet. |
 | SEC-11 | No HTML rendering or remote loading in chat. |
 | SEC-12 | Address and host records are signed, versioned and expire; older sequence numbers are ignored. |
-| SEC-13 | Only an eligible member can claim to host; a false claim cannot grant membership or read text. |
+| SEC-13 | Only an eligible member or stand-by PC can claim to host; a false claim cannot grant membership or read text. |
 | SEC-15 | Public guest servers are separate processes with no access to group secrets. |
 | SEC-16 | Downloaded tools are verified before running; nothing is downloaded without consent. |
 | SEC-17 | Tunnel tokens are stored encrypted. |
@@ -44,6 +47,10 @@ IP addresses from other members; a removed member's old copies.
 | SEC-19 | Updates are signature checked and cannot go backwards. |
 | SEC-20 | Upstream calls to mumble.info (usage report, crash report, version check, public server list) and plugin update downloads are removed. |
 | SEC-21 | Members holding a sealed direct message cannot read it or learn its sender from it, and cannot alter it undetected. |
+| SEC-22 | While a PC outside the group hosts, members are warned before joining and while in voice that its owner could listen. |
+| SEC-23 | A stand-by PC never receives chat keys, history or sealed messages. |
+| SEC-24 | Lending needs both the owner's and the group's permission, is signed, and can be ended by either. |
+| SEC-25 | Groups hosted on one PC cannot reach each other's data, and lending stays within the owner's limits. |
 
 ## Notes on the Mumble base
 

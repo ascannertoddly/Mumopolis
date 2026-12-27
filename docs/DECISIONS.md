@@ -19,6 +19,10 @@
 | D13 | The upload needed by large groups is acceptable. A paid dedicated host may be added later, for large groups, poor connections or hosting chats. Not in version 1. |
 | D14 | Pinggy will not be implemented, in version 1 or later. Cloudflare is the only tunnel (2026-12-26). |
 | D15 | No relaying through friends. Everyone must be able to reach the host, so the host is chosen for that (spec 04, HST-4). Replaces the relay step in D3 (2026-12-26). |
+| D16 | A group's voice setup follows whichever PC is hosting. Members host while the creator is offline, and one PC can host several groups (2026-12-27). |
+| D17 | A friend's PC can host a group its owner is not in, and the owner can turn this off (spec 09, 2026-12-27). |
+| D18 | Look into friends of friends hosting. Outcome: possible, included as an opt-in, two-way option (spec 09, LND-9 to LND-11). |
+| D19 | A PC outside the group may host although its owner could listen to voice. The group is warned; voice is not end to end encrypted in version 1 (LND-13, 2026-12-27). |
 
 ### Outcome of the condition in D12
 
@@ -57,3 +61,7 @@ that builds it.
 | A11 | The client and agent talk over the agent's standard input and output until the background mode arrives (ARC-5). | Only the client that started the agent can reach it, with no pipe permissions or tokens to get wrong. |
 | A12 | In M1 only the hosting PC creates invites, and one group is open at a time. | Both are lifted with host records (M3) and several hosted servers (M4). |
 | A13 | If two admins remove each other while apart, the longer-standing one wins. | Otherwise a removed admin could remove others by building on an old copy of the group. |
+| A14 | The voice setup is stored as admin-signed changes in the group log, not as copies of the host's database. | A host that is not a member or not an admin cannot alter it, and changes made while apart merge instead of being dropped. It needs the client to send room and permission changes to its agent. |
+| A15 | Lending to friends is on by default; friends of friends is off. | The request asks for a setting that can be turned off; strangers are a bigger step. |
+| A16 | A friend is anyone who shares a group with you; there is no friend list. | Nothing extra to set up. |
+| A17 | A PC is set up to stand by in advance, by any member who is its owner's friend. | It must work when the creator is offline. |
