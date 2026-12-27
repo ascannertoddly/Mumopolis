@@ -7,7 +7,7 @@
  +---------+   local   +-------+   QUIC    +-------+  localhost  +--------+
  | Client  |<--------->| Agent |<=========>| Agent |<----------->| Server |
  | (Mumble |           | (Rust)|  direct,  | (Rust)|             | (Murmur|
- |  fork)  |           +-------+  relay or +-------+             |  fork) |
+ |  fork)  |           +-------+     or    +-------+             |  fork) |
  +---------+               ^      tunnel                         +--------+
                            |  chat sync, membership, addresses
                            v
@@ -76,5 +76,5 @@ docs/        plan, decisions, specs, experiment results
 
 Linux and macOS can reuse all three programs. iOS and Android reuse `agent/core` but need
 new screens and audio integration. Do not copy code from existing GPL Android
-Mumble clients into this BSD project. Phones join and relay nothing; they never
+Mumble clients into this BSD project. Phones never
 host, because mobile systems stop background work.

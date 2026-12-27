@@ -6,16 +6,20 @@
   at first meeting and then at most daily, never while someone is speaking.
   The user can enter a figure or turn testing off.
 - **HST-2** Each agent records uptime, disconnects over the last 7 days, outside
-  reachability, round-trip times, power source and metered connection.
+  reachability, which members it can connect to, round-trip times, power source
+  and metered connection.
 - **HST-3** A member can choose "never host". Metered connections and battery
   power lower the score sharply.
 
 ## Choosing
 
 - **HST-4** A candidate must be reachable or have a tunnel. Score in order:
-  enough upload for the group, reliability, low typical delay, upload surplus.
-  Ties go to the lowest device ID, so everyone computes the same answer.
-- **HST-5** A healthy host is not replaced just because a better one appears.
+  how many online members can connect to it (most first, since nobody relays),
+  enough upload for the group, accepting connections without hole punching,
+  reliability, low typical delay, upload surplus. Ties go to the lowest device
+  ID, so everyone computes the same answer.
+- **HST-5** A healthy host is not replaced just because a better one appears,
+  except when another candidate can be reached by more of the online members.
   An admin can move the host by hand.
 
 Rough upload need at 40 kbit/s voice: about 70 kbit/s per stream with
@@ -27,8 +31,10 @@ M0 and replace the estimate.
 
 - **HST-6** The host holds a numbered term, announced in a signed host record
   and refreshed every 2 seconds.
-- **HST-7** After 10 seconds of silence, members who also cannot reach the host
-  elect the next-ranked candidate, which starts its server with term + 1.
+- **HST-7** After 10 seconds of silence, if most online members cannot reach
+  the host, they elect the next-ranked candidate, which starts its server with
+  term + 1. One member who alone cannot reach the host does not start an
+  election; their app says why (VOI-3).
 - **HST-8** On seeing a higher term (or the same term from a better-ranked
   device) a host steps down and hands its clients over.
 - **HST-9** If the network splits, each side may have a host. On rejoining,

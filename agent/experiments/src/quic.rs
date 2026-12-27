@@ -1,4 +1,4 @@
-//! Experiments 1, 2 and 4: voice-sized datagrams over QUIC, with plain UDP over
+//! Experiment 1: voice-sized datagrams over QUIC, with plain UDP over
 //! the same path as the baseline.
 
 use std::net::SocketAddr;
@@ -13,7 +13,7 @@ use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvi
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest, Sha256};
-use tokio::net::{lookup_host, UdpSocket};
+use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 
 use crate::measure::{self, is_probe, Token};
@@ -108,7 +108,7 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
-fn provider() -> Arc<CryptoProvider> {
+pub(crate) fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
@@ -148,7 +148,7 @@ fn client_config(hash: [u8; 32]) -> anyhow::Result<quinn::ClientConfig> {
     Ok(config)
 }
 
-/// Echo plain UDP probes: the baseline, and the target for a UDP tunnel.
+/// Echo plain UDP probes: the baseline.
 async fn echo_udp(socket: UdpSocket, token: Token) {
     let mut buf = [0; 2048];
     loop {
@@ -218,13 +218,6 @@ pub async fn listen(port: u16, args: &StunArgs) -> anyhow::Result<()> {
             println!("The caller left.");
         });
     }
-}
-
-async fn resolve(address: &str) -> anyhow::Result<SocketAddr> {
-    lookup_host(address)
-        .await?
-        .find(SocketAddr::is_ipv4)
-        .with_context(|| "that address has no IPv4 form".to_string())
 }
 
 async fn measure_quic(
@@ -299,17 +292,9 @@ async fn measure_udp(
     Ok(report)
 }
 
-pub async fn call(
-    code: &str,
-    via: Option<&str>,
-    baseline: Option<&str>,
-    seconds: u64,
-) -> anyhow::Result<()> {
+pub async fn call(code: &str, seconds: u64) -> anyhow::Result<()> {
     let code = Code::decode(code)?;
-    let targets = match via {
-        Some(via) => vec![resolve(via).await?],
-        None => code.addrs.clone(),
-    };
+    let targets = &code.addrs;
     let mut reached = None;
     for (i, addr) in targets.iter().enumerate() {
         println!("Trying address {} of {}...", i + 1, targets.len());
@@ -324,17 +309,12 @@ pub async fn call(
     let Some((addr, quic)) = reached else {
         bail!("could not connect");
     };
-    let udp_addr = match baseline {
-        Some(text) => Some(resolve(text).await?),
-        // Without an override, a relay or tunnel has no known second port.
-        None if via.is_none() => addr
-            .port()
-            .checked_add(1)
-            .map(|p| SocketAddr::new(addr.ip(), p)),
-        None => None,
-    };
-    let udp = match udp_addr {
-        Some(udp_addr) => Some(measure_udp(udp_addr, code.token, seconds).await?),
+    // The listener echoes plain UDP on the next port: the baseline.
+    let udp = match addr.port().checked_add(1) {
+        Some(port) => {
+            let udp_addr = SocketAddr::new(addr.ip(), port);
+            Some(measure_udp(udp_addr, code.token, seconds).await?)
+        }
         None => None,
     };
 

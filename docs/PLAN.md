@@ -28,14 +28,12 @@ not start the next one with an open high-severity finding.
 - Remove Mumble's calls to mumble.info (spec 08, SEC-20).
 - Experiments, each with a written result in `docs/experiments/`:
   1. Voice through agent-to-agent QUIC: added delay and jitter.
-  2. The same through a relaying third PC.
-  3. Cloudflare quick tunnel carrying a WebSocket stream with voice.
-  4. Pinggy TCP and UDP tunnels, including reconnect after the 60-minute limit.
-  5. Lookup-network publish and find time from two home connections.
-  6. Hole punching between typical home routers.
+  2. Cloudflare quick tunnel carrying a WebSocket stream with voice.
+  3. Lookup-network publish and find time from two home connections.
+  4. Hole punching between typical home routers.
 - **Security gate:** dependency, secret and static scans run in CI; a packet
   capture of an idle client shows no unlisted destination.
-- **Exit:** added delay under 10 ms on a LAN; a go or no-go for each tunnel.
+- **Exit:** added delay under 10 ms on a LAN; a go or no-go for the tunnel.
 
 ### M1: Voice, temporary chat and invites (first usable build)
 
@@ -65,16 +63,16 @@ not start the next one with an open high-severity finding.
 
 - Upload measurement, reachability and reliability scores, host choice,
   failover, server state snapshots (spec 04).
-- Lookup network, address sharing, friend relay, hole punching (spec 02).
+- Lookup network, address sharing, hole punching (spec 02).
 - Background mode in the tray.
 - **Security gate:** forged or replayed host and address records rejected
-  (SEC-12 to SEC-14); relay abuse limits tested.
+  (SEC-12, SEC-13).
 - **Exit:** with 5 nodes, killing the host restores voice within 30 seconds; a
   group whose addresses all changed reconnects without a new link.
 
 ### M4: Reach and extras
 
-- Pinggy and Cloudflare tunnels with one-click setup (spec 02).
+- Cloudflare tunnel with one-click setup (spec 02).
 - Temporary public servers for guests; several servers per group (spec 04).
 - Second device with a one-time code (spec 03).
 - Remaining Mumble features checked against spec 05.
@@ -112,10 +110,10 @@ It would be optional, so groups without it still need no hosted server.
 
 | Risk | Effect | Answer |
 |---|---|---|
-| Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel | Say so in the wizard; offer Pinggy or Cloudflare |
+| Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel | Say so in the wizard; offer a Cloudflare tunnel |
 | All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Accepted (D13). Choose the host by upload; lower bitrate automatically; warn |
 | Unsigned installer | Windows warns "protected your PC"; some will stop | Explain in the download instructions; sign after release |
-| Free tunnels are temporary | Addresses change; Pinggy free ends after 60 minutes | Reconnect and republish automatically; tunnels stay a fallback |
+| Free tunnels are temporary | Addresses change | Reconnect and republish automatically; tunnels stay a fallback |
 | Forked client drifts from Mumble | Security fixes get harder to merge | Small marked changes; new code outside Mumble's files |
 | Phones later | Mumble's desktop app does not give a mobile app | Reuse the agent; write new mobile screens; phones do not host |
 | CI minutes run out while the repository is still private (until M1, D7) | Builds stop | Cache, cancel old runs, build Windows only on request and main. The private-repository limit no longer applies once public |
@@ -128,7 +126,7 @@ It would be optional, so groups without it still need no hosted server.
 | Upload test, disconnect tracking, reachability | 04 | M3 |
 | Best node hosts, failover, cluster recovery | 04, 02 | M3 |
 | Private to the group, validated users, re-invite | 03 | M1 |
-| UPnP, Cloudflare, Pinggy, or local only | 02 | M1, M4 |
+| UPnP, Cloudflare, or local only | 02 | M1, M4 |
 | Tracking changed addresses and tunnel URLs | 02 | M3 |
 | Background mode, finding nodes | 02, 05 | M3 |
 | Quick invite link | 03 | M1 |

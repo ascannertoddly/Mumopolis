@@ -20,7 +20,7 @@ Test each against the upstream client before release:
 - **VOI-2** The in-game overlay and third-party plugins are off by default:
   both load code into processes, and game anti-cheat tools may object.
 - **VOI-3** The client shows who is hosting, how you are connected (direct,
-  relayed, tunnel) and why something is failing, in plain words.
+  tunnel) and why something is failing, in plain words.
 - **VOI-4** Closing the window keeps the agent in the tray (asked once). Tray
   menu: open, pause hosting, quit. "Start with Windows" is a wizard choice.
 - **VOI-5** Recording stays announced to everyone, as upstream.

@@ -2,16 +2,15 @@
 
 ## User choice
 
-- **CON-1** Settings offer: Automatic (default), Pinggy, Cloudflare, or Local
-  network only. "Local only" opens no router port, publishes nothing and
+- **CON-1** Settings offer: Automatic (default), Cloudflare, or Local network
+  only. "Local only" opens no router port, publishes nothing and
   starts no tunnel.
 
 ## Order tried in Automatic
 
 - **CON-2** 1) local network, 2) IPv6 direct, 3) IPv4 with a port opened by
   PCP, NAT-PMP or UPnP, 4) UDP hole punching, coordinated by a member both can
-  reach, 5) relay through a reachable member, 6) a tunnel the user has turned
-  on. Several are probed at once and the best working one wins.
+  reach, 5) a tunnel the host has turned on. Several are probed at once and the best working one wins.
 - **CON-3** One UDP port per PC (random, remembered), plus the same TCP number
   for ARC-8. Router mappings are leases, renewed while running and removed on
   exit.
@@ -20,40 +19,25 @@
 - **CON-5** Reachability from outside is tested by another member. With none
   online it is shown as "not yet known".
 
-## Friend relay
-
-- **CON-6** A relay forwards packets between two members' agents. The QUIC
-  session runs end to end between those two, so the relay cannot read or
-  change voice or text. It sees addresses, timing and volume. Mumble's own
-  voice encryption remains inside.
-- **CON-7** Relaying is on by default, members only, with a bandwidth cap and
-  a switch to turn it off.
-
 ## Tunnels
 
-| | Pinggy | Cloudflare |
-|---|---|---|
-| Carries | TCP; UDP with Pinggy's own program | HTTP and WebSocket for public addresses; no public UDP |
-| Voice | Full quality over UDP, otherwise TCP | TCP mode only, more delay and jitter under loss |
-| Free address | Changes each time; tunnel ends after 60 minutes | Quick tunnel changes each time; meant for testing, 200 concurrent requests, no uptime promise |
-| Stable address | Paid plan | Needs a Cloudflare account and a domain |
-| Friends need extra software | No | No (ARC-8) |
+Cloudflare is the only tunnel (D14). It carries HTTP and WebSocket for public
+addresses and no public UDP, so voice through it uses TCP mode, with more delay
+and jitter under packet loss. Friends need no extra software (ARC-8). A quick
+tunnel's address changes each time; it is meant for testing, allows 200
+concurrent requests and has no uptime promise. A stable address needs a
+Cloudflare account and a domain.
 
-- **CON-8** Pinggy TCP uses the SSH client built into Windows, with Pinggy's
-  host key pinned. UDP needs Pinggy's program, downloaded only after the user
-  agrees and verified against a hash in our release.
 - **CON-9** Cloudflare: detect `cloudflared`; if missing, offer "Install it
   for me" (using `winget`, or the official download with its signature
   checked) and a link to Cloudflare's instructions. Support quick tunnels and
   a user-supplied named-tunnel token, stored encrypted.
 - **CON-10** When a tunnel address changes, sign and publish the new one
   (below) and reconnect automatically.
-
-**Is Pinggy suitable and safe enough?** As an optional fallback, yes. It only
-ever carries data that is already encrypted and authenticated between agents,
-so it cannot read or alter it. It can see IP addresses, timing and volume, and
-can block or drop the tunnel. It is not suitable as the main path for a
-permanent group on the free plan because of the 60-minute limit.
+- **CON-14** The tunnel's TLS certificate is checked against the public
+  authorities and the operating system's store, so that PCs with web scanning
+  software can connect. The connection between agents inside it (ARC-8) is what
+  protects the content.
 
 ## Finding friends again
 
@@ -85,5 +69,8 @@ only.
 
 ## Limits to state in the app
 
-Hole punching does not work on every router. If no member can accept incoming
-connections and no tunnel is on, members on different networks cannot connect.
+Members do not relay for each other (D15). Hole punching does not work on every
+router. If the host does not accept incoming connections from outside, a member
+whose router defeats hole punching cannot join voice until a tunnel is on or
+the host moves. That member still receives chat through any member they can
+reach.
