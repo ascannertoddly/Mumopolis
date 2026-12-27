@@ -1,6 +1,6 @@
 # M0 connection experiments
 
-The plan's six experiments use one test program, `mumo-probe`
+The plan's five experiments use one test program, `mumo-probe`
 (`agent/experiments`). It sends made-up packets the size and pace of Mumble
 voice (100 bytes every 20 ms), never audio. Results are in
 [results.md](results.md).
@@ -28,7 +28,10 @@ Then repeat with B on A's own home network.
 
 ## 2. Through a relaying third PC
 
-A third tester **C**, whom B can reach, with UDP 47900 and 47901 forwarded:
+A third PC **C**, which B can reach, with UDP 47900 and 47901 open. A cloud
+server works if its firewall allows those ports. A still needs UDP 47800 and
+47801 forwarded, because this test relay, unlike the app's, cannot reach a PC
+that has not opened them.
 
 - C: `mumo-probe relay --port 47900 <A address>:47800`, and in a second window
   `mumo-probe relay --port 47901 <A address>:47801`
@@ -41,31 +44,16 @@ A third tester **C**, whom B can reach, with UDP 47900 and 47901 forwarded:
   `cloudflared tunnel --url http://localhost:47810`
 - B: `mumo-probe ws-call wss://<name>.trycloudflare.com <token>`
 
-## 4. Pinggy tunnels
+`ws-call` prints who issued the certificate it was shown. If that names your
+antivirus, router or internet provider, it is intercepting the connection; note
+it in the results, then turn off its web scanning and run the test again.
 
-TCP:
-
-- A: `mumo-probe ws-listen`, then
-  `ssh -p 443 -R0:localhost:47810 tcp@a.pinggy.io`
-- B: `mumo-probe ws-call ws://<host>:<port> <token>`
-
-UDP needs Pinggy's own program, from their website:
-
-- A: `mumo-probe listen`, then point a Pinggy UDP tunnel at `localhost:47800`
-- B: `mumo-probe call <code> --via <host>:<port>`
-
-For a plain UDP comparison, open a second UDP tunnel to `localhost:47801` and
-add `--baseline <host>:<port>`.
-
-Reconnect: leave one tunnel open past 60 minutes, start it again, and note how
-long it takes and whether the address changed.
-
-## 5. BitTorrent lookup network
+## 4. BitTorrent lookup network
 
 - A: `mumo-probe dht publish` and leave it running
 - B: `mumo-probe dht find <code>`, right away and again after 3 hours
 
-## 6. Hole punching
+## 5. Hole punching
 
 No port forwarding for this one.
 

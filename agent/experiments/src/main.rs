@@ -40,7 +40,7 @@ pub struct StunArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Wait for a tester and echo their packets back (experiments 1, 2, 4).
+    /// Wait for a tester and echo their packets back (experiments 1, 2).
     Listen {
         /// UDP port for QUIC; the plain UDP baseline uses the next one.
         #[arg(long, default_value_t = 47800)]
@@ -52,7 +52,7 @@ enum Command {
     Call {
         /// The code that `listen` printed.
         code: String,
-        /// Send QUIC to this address instead (a relay or a UDP tunnel).
+        /// Send QUIC to this address instead (a relay).
         #[arg(long)]
         via: Option<String>,
         /// Also send plain UDP to this address (default: the listener's next port).
@@ -68,26 +68,26 @@ enum Command {
         /// Address of the listener.
         to: SocketAddr,
     },
-    /// Echo WebSocket messages on localhost, for a tunnel to expose (3, 4).
+    /// Echo WebSocket messages on localhost, for a tunnel to expose (3).
     WsListen {
         #[arg(long, default_value_t = 47810)]
         port: u16,
     },
     /// Measure delay and jitter through a tunnel to a `ws-listen`.
     WsCall {
-        /// `wss://...` for Cloudflare, `ws://host:port` for Pinggy TCP.
+        /// The tunnel's address, `wss://...`.
         url: String,
         /// The token that `ws-listen` printed.
         token: String,
         #[arg(long, default_value_t = 30)]
         seconds: u64,
     },
-    /// Publish and find a test record on the BitTorrent DHT (experiment 5).
+    /// Publish and find a test record on the BitTorrent DHT (experiment 4).
     Dht {
         #[command(subcommand)]
         action: dht::Action,
     },
-    /// Try UDP hole punching with another tester (experiment 6).
+    /// Try UDP hole punching with another tester (experiment 5).
     Punch {
         #[command(flatten)]
         stun: StunArgs,

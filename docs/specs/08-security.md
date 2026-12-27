@@ -66,7 +66,7 @@ The complete list. Adding one needs a change here.
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
 | STUN servers | Learn outside address | Yes |
 | BitTorrent DHT | Find friends | Yes |
-| Pinggy, Cloudflare | Tunnels | Off by default |
+| Cloudflare | Tunnels | Off by default |
 | github.com | Updates and optional tool downloads | Yes |
 
 No analytics, no telemetry, no automatic crash upload. A "save diagnostics"

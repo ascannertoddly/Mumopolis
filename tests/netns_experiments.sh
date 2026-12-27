@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs mumo-probe on a virtual network: experiments 1 and 2 on one LAN, and
-# experiment 6 between two masquerading (NAT) routers. These check the tool and
+# experiment 5 between two masquerading (NAT) routers. These check the tool and
 # the protocol cost; they do not replace measurements on real home networks.
 # Needs root, iproute2, iptables, python3.
 # Usage: tests/netns_experiments.sh <path to mumo-probe> [seconds]
@@ -65,7 +65,7 @@ pids+=($!)
 sleep 0.5
 run b "$probe" call "$code" --via 10.50.0.3:47900 --baseline 10.50.0.3:47901 --seconds "$seconds" | grep -v Trying
 
-echo "=== Experiment 6: hole punching between two masquerading routers"
+echo "=== Experiment 5: hole punching between two masquerading routers"
 link na wan 192.0.2.1/24 sw pna; port pna
 link nb wan 192.0.2.2/24 sw pnb; port pnb
 link stun wan 192.0.2.10/24 sw pst; port pst

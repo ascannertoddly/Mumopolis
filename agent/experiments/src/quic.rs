@@ -1,4 +1,4 @@
-//! Experiments 1, 2 and 4: voice-sized datagrams over QUIC, with plain UDP over
+//! Experiments 1 and 2: voice-sized datagrams over QUIC, with plain UDP over
 //! the same path as the baseline.
 
 use std::net::SocketAddr;
@@ -108,7 +108,7 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
-fn provider() -> Arc<CryptoProvider> {
+pub(crate) fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
@@ -148,7 +148,7 @@ fn client_config(hash: [u8; 32]) -> anyhow::Result<quinn::ClientConfig> {
     Ok(config)
 }
 
-/// Echo plain UDP probes: the baseline, and the target for a UDP tunnel.
+/// Echo plain UDP probes: the baseline.
 async fn echo_udp(socket: UdpSocket, token: Token) {
     let mut buf = [0; 2048];
     loop {
@@ -326,7 +326,7 @@ pub async fn call(
     };
     let udp_addr = match baseline {
         Some(text) => Some(resolve(text).await?),
-        // Without an override, a relay or tunnel has no known second port.
+        // Without an override, a relay has no known second port.
         None if via.is_none() => addr
             .port()
             .checked_add(1)
