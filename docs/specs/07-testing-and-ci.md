@@ -7,7 +7,7 @@
 | Unit | Agent logic, crypto formats, membership merge, election |
 | Property | Membership and chat sync converge for any order of delivery |
 | Fuzz | Invite links, address records, agent protocol, chat events, database copies, client-agent messages |
-| Multi-node | Several agents and servers in Linux network namespaces with NAT, loss and delay; failover and recovery |
+| Multi-node | Several agents and servers in Linux network namespaces with NAT, loss and delay; failover and recovery; three groups on one PC; lending with every permission combination |
 | Upstream | Mumble's own test suite |
 | End to end | Windows install, wizard, join and talk; upgrade and uninstall |
 | Manual | Audio quality, real routers, non-technical testers |

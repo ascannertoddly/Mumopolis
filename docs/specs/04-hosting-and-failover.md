@@ -11,9 +11,18 @@
 - **HST-3** A member can choose "never host". Metered connections and battery
   power lower the score sharply.
 
+## Who can host
+
+- **HST-13** Any eligible member can host, whether or not the creator or an
+  admin is online. Nothing needed to start, join or talk depends on them.
+  Admitting new people still does (INV-3).
+- **HST-14** A friend's PC that is not in the group can stand by to host it
+  (spec 09). It is chosen only when no member can host.
+
 ## Choosing
 
-- **HST-4** A candidate must be reachable or have a tunnel. Score in order:
+- **HST-4** A candidate must be reachable or have a tunnel. Members come
+  before PCs lent by non-members (spec 09). Within each, score in order:
   how many online members can connect to it (most first, since nobody relays),
   enough upload for the group, accepting connections without hole punching,
   reliability, low typical delay, upload surplus. Ties go to the lowest device
@@ -38,18 +47,36 @@ M0 and replace the estimate.
 - **HST-8** On seeing a higher term (or the same term from a better-ranked
   device) a host steps down and hands its clients over.
 - **HST-9** If the network splits, each side may have a host. On rejoining,
-  HST-8 applies and chat histories merge (CHT-3). Server settings changed on
-  the losing side are dropped.
+  HST-8 applies, and chat histories (CHT-3) and group settings (HST-11) merge.
 - **HST-10** Target: voice back within 30 seconds.
 
-## Server state
+## Settings follow the host
 
-- **HST-11** The host takes a consistent copy of the server database after
-  changes (channels, permissions, registrations, bans), signs and encrypts it
-  and shares it with members. A new host starts from the newest valid copy
-  from the highest term. Check its format before loading it.
-- **HST-12** A group may run several servers, each its own process with its own
-  database and local port. A PC in several groups may host for more than one.
+- **HST-11** The group's voice setup belongs to the group, not to a PC: its
+  voice servers, rooms, permissions, admin roles, bans and bandwidth limits.
+  Each change is an operation signed by the admin who made it, kept in the
+  group log (GRP-1) and merged like the rest of it (GRP-3). A new host builds
+  its server from the log before accepting anyone. A change made on a host that
+  no admin signed is not carried over. Registrations come from the membership
+  list (ID-3).
+
+## Several servers on one PC
+
+- **HST-12** A group may run several voice servers. A PC may host for several
+  groups at once, including groups its owner is not in (spec 09). Each server
+  is its own process with its own database and local port. All share the PC's
+  one outside port (CON-3), and the agent keeps their members and keys apart.
+- **HST-15** The owner can set the most upload and the most servers this PC
+  gives to hosting. A candidate advertises what it has left, and HST-4 uses that
+  figure, not its total. Two groups that pick the same PC at once are settled by
+  that PC: it accepts what fits, and the other group takes its next candidate.
+- **HST-16** When there is not enough for everything, the owner's own groups
+  come first, then friends' groups, then friends of friends. A server is not
+  moved in mid-conversation only to make room, unless an own group needs it.
+
+Example: the creators of two groups are offline. One friend who can host them
+is online, so that PC runs both, plus its owner's own group: three servers for
+three separate sets of people, none able to see or hear another.
 
 ## Public guest servers
 

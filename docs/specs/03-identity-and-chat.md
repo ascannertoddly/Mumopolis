@@ -24,7 +24,7 @@ purpose label.
 
 - **GRP-1** A group is a signed, hash-linked log of operations: create, admit,
   add or revoke device, remove, grant or withdraw admin, set policy, rotate
-  key. The creator's key is the root.
+  key, change the voice setup (HST-11), add or end a stand-by PC (LND-6). The creator's key is the root.
 - **GRP-2** Only the creator and admins admit or remove people. The creator
   cannot be removed. Every agent verifies the whole log itself.
 - **GRP-3** When admins act while apart, logs merge deterministically, and a

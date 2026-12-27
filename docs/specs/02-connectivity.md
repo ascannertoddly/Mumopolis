@@ -69,7 +69,8 @@ only.
 
 ## Limits to state in the app
 
-Members do not relay for each other (D15). Hole punching does not work on every
+Members do not relay for each other (D15). A lent PC (spec 09) hosts a server;
+it does not relay between members. Hole punching does not work on every
 router. If the host does not accept incoming connections from outside, a member
 whose router defeats hole punching cannot join voice until a tunnel is on or
 the host moves. That member still receives chat through any member they can
