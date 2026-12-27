@@ -28,8 +28,3 @@ Test each against the upstream client before release:
   screens, which non-technical users do not need.
 - **VOI-7** Use the Mumopolis name and icon, not Mumble's, and credit Mumble in
   the About dialog.
-- **VOI-8** In private groups, voice is encrypted end to end with the group's
-  current key, using SFrame (RFC 9605) from an audited library. Only the audio
-  data is encrypted: the server forwards it without decoding it, but still sees
-  who is talking, to whom and when. A new key on each removal (CHT-2). Public
-  guest servers are unchanged.

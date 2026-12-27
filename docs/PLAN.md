@@ -79,8 +79,7 @@ not start the next one with an open high-severity finding.
 
 - Cloudflare tunnel with one-click setup (spec 02).
 - Temporary public servers for guests; several servers per group (spec 04).
-- End-to-end encrypted voice (VOI-8), then lending PCs to friends, then to
-  friends of friends (spec 09).
+- Lending PCs to friends, then to friends of friends (spec 09).
 - Second device with a one-time code (spec 03).
 - Remaining Mumble features checked against spec 05.
 - **Security gate:** SEC-15 to SEC-19 and SEC-22 to SEC-24; a public guest
@@ -118,7 +117,7 @@ It would be optional, so groups without it still need no hosted server.
 | Risk | Effect | Answer |
 |---|---|---|
 | Nobody in a group accepts incoming connections (mobile or carrier-grade NAT) | No voice without a tunnel or a lent PC | Say so in the wizard; offer a Cloudflare tunnel; lent PCs (spec 09) |
-| A lent PC belongs to someone the members do not know | Sees who talks when, and IP addresses; could disrupt | Two-way permission, end-to-end voice, friends of friends off by default (spec 09) |
+| A lent PC belongs to someone the members do not know | Could listen to voice; sees IP addresses; could disrupt | Two-way permission, a warning that they could listen, friends of friends off by default (spec 09) |
 | One PC hosting several groups runs out of upload | Choppy voice for all of them | Owner's limits; hosts advertise what is left (HST-15) |
 | All 25 talk at once | Host needs about 40 Mbit/s upload (spec 04) | Accepted (D13). Choose the host by upload; lower bitrate automatically; warn |
 | Unsigned installer | Windows warns "protected your PC"; some will stop | Explain in the download instructions; sign after release |

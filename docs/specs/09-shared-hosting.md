@@ -49,13 +49,14 @@ can host is always chosen first (HST-4).
 
 - **LND-12** It gets a host key, which opens the voice setup and the list of
   members' names and device keys, so it can let members in. It never gets the
-  chat or voice keys. It keeps no chat history and holds no sealed direct
-  messages.
-- **LND-13** A PC may only stand by once the group encrypts voice end to end
-  (spec 05, VOI-8), so the owner cannot listen.
-- **LND-14** Its owner can see members' names and IP addresses, which room each
-  is in, and when they talk. The group's members can see the owner's IP address.
-  Both permission screens say this.
+  chat keys. It keeps no chat history and holds no sealed direct messages.
+- **LND-13** Voice is not end to end encrypted, so the owner of a lent PC could
+  listen, by changing the server program. The group is warned: where admins
+  choose who may host, and before joining and while in voice on a lent PC, for
+  example "Hosted by Sam's PC. Sam is not in this group and could listen."
+- **LND-14** The owner can also see members' names and IP addresses, which room
+  each is in, and when they talk. The group's members can see the owner's IP
+  address. Both permission screens say this.
 - **LND-15** A lent PC could refuse service, or ignore permissions and bans
   while it hosts. It cannot admit anyone to the group or give them its keys.
   Members see that the host is not a member, and whose friend it is.
@@ -65,5 +66,4 @@ can host is always chosen first (HST-4).
 ## Risks left to the owner
 
 Lending uses upload and shows the owner's IP address to people they may not
-know, especially with friends of friends. They cannot hear or read what passes
-through, so they also cannot check it. The settings screen says this.
+know, especially with friends of friends. The settings screen says this.
