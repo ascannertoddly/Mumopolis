@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- INS-1 and INS-2: the Windows installer (WiX 5). Build with
+     installer/build.ps1. Unsigned for now (D8, INS-5). -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+  <Package Name="Mumopolis" Manufacturer="Mumopolis project" Version="$(var.Version)"
+           UpgradeCode="7f1d6c3e-2b4a-4f7e-9d0b-6a5c1e8f3b21" Scope="perMachine">
+    <SummaryInformation Description="Voice and chat hosted by your friends" />
+    <MajorUpgrade DowngradeErrorMessage="A newer Mumopolis is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Mumopolis" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Mumopolis">
+      <ComponentGroupRef Id="Programs" />
+    </Feature>
+
+    <ComponentGroup Id="Programs" Directory="INSTALLFOLDER">
+      <!-- Everything staged except the three programs listed below. -->
+      <Files Include="$(var.Stage)\**">
+        <Exclude Files="$(var.Stage)\mumble.exe" />
+        <Exclude Files="$(var.Stage)\mumo-agent.exe" />
+      </Files>
+
+      <Component>
+        <File Id="ClientExe" Source="$(var.Stage)\mumble.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Mumopolis"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+        <!-- INV-1: clicking an invite link opens the app. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\mumopolis">
+          <RegistryValue Type="string" Value="URL:Mumopolis invite" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[#ClientExe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+      </Component>
+
+      <!-- Only the agent listens on the network (spec 01). Removed again on
+           uninstall (INS-4). -->
+      <Component>
+        <File Id="AgentExe" Source="$(var.Stage)\mumo-agent.exe" KeyPath="yes">
+          <fw:FirewallException Id="AgentFirewall" Name="Mumopolis" Scope="any"
+                                Protocol="udp" Profile="all" IgnoreFailure="no" />
+        </File>
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

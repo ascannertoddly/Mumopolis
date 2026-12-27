@@ -1,6 +1,7 @@
 [workspace]
 members = ["app", "core", "experiments", "windows"]
 resolver = "2"
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2021"
