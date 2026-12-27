@@ -1,0 +1,212 @@
+// MUMOPOLIS: new file.
+#include "Controller.h"
+
+#include "Panel.h"
+#include "SetupDialog.h"
+
+#include "MainWindow.h"
+#include "ServerHandler.h"
+#include "Global.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QMutex>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QSettings>
+#include <QtCore/QStandardPaths>
+
+namespace Mumopolis {
+
+namespace {
+	// Written on the main thread, read on the connection's thread.
+	QMutex pinLock;
+	unsigned short pinnedPort = 0;
+	QByteArray pinnedDigest;
+
+	QString program(const char *variable, const char *name) {
+		const QString chosen = qEnvironmentVariable(variable);
+		if (!chosen.isEmpty()) {
+			return chosen;
+		}
+#ifdef Q_OS_WIN
+		const QString file = QString::fromLatin1("%1.exe").arg(QLatin1String(name));
+#else
+		const QString file = QLatin1String(name);
+#endif
+		return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(file);
+	}
+
+	QString dataDirectory() {
+		const QString chosen = qEnvironmentVariable("MUMOPOLIS_DATA");
+		return chosen.isEmpty()
+				   ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QLatin1String("/mumopolis")
+				   : chosen;
+	}
+
+	/// The voice server only accepts some characters in names.
+	QString serverName(const QString &name) {
+		static const QRegularExpression refused(QLatin1String("[^ \\-=\\w\\[\\]\\{\\}\\(\\)\\@\\|\\.]"),
+												QRegularExpression::UseUnicodePropertiesOption);
+		QString allowed = name;
+		return allowed.replace(refused, QLatin1String("_"));
+	}
+} // namespace
+
+bool enabled() {
+	return QFileInfo::exists(program("MUMOPOLIS_AGENT", "mumo-agent"));
+}
+
+bool isAgentAddress(const QString &host, unsigned short port) {
+	QMutexLocker lock(&pinLock);
+	return pinnedPort != 0 && port == pinnedPort && host == QLatin1String("127.0.0.1");
+}
+
+bool certificateMatches(const QByteArray &der) {
+	QMutexLocker lock(&pinLock);
+	return QCryptographicHash::hash(der, QCryptographicHash::Sha256) == pinnedDigest;
+}
+
+Controller::Controller(MainWindow *window) : QObject(window), m_window(window), m_panel(new Panel(this, window)) {
+	window->addDockWidget(Qt::RightDockWidgetArea, m_panel);
+	connect(&m_agent, &QProcess::readyReadStandardOutput, this, &Controller::readEvents);
+	connect(&m_agent, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+		if (!m_stopping) {
+			m_panel->setStatus(tr("The Mumopolis background program stopped. Restart Mumopolis."));
+		}
+	});
+	connect(&m_agent, qOverload< int, QProcess::ExitStatus >(&QProcess::finished), this, [this]() {
+		if (!m_stopping) {
+			m_panel->setStatus(tr("The Mumopolis background program stopped. Restart Mumopolis."));
+		}
+	});
+}
+
+Controller::~Controller() {
+	m_stopping = true;
+	// The agent leaves when its input closes, after removing its router
+	// mapping.
+	m_agent.closeWriteChannel();
+	if (!m_agent.waitForFinished(6000)) {
+		m_agent.kill();
+		m_agent.waitForFinished(1000);
+	}
+}
+
+void Controller::start(const QString &invite) {
+	m_pendingInvite = invite;
+	QStringList arguments{ QLatin1String("--data"), dataDirectory(), QLatin1String("--server"),
+						   program("MUMOPOLIS_SERVER", "mumble-server") };
+	if (QSettings().value(QLatin1String("mumopolis/localOnly"), false).toBool()) {
+		arguments << QLatin1String("--local-only");
+	}
+	m_agent.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	m_agent.start(program("MUMOPOLIS_AGENT", "mumo-agent"), arguments);
+}
+
+void Controller::send(const QJsonObject &command) {
+	m_agent.write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void Controller::setUp(const QString &invite) {
+	SetupDialog dialog(invite, m_window);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	m_myName = dialog.myName();
+	QJsonObject command{ { QLatin1String("my_name"), m_myName } };
+	if (dialog.joining()) {
+		command.insert(QLatin1String("cmd"), QLatin1String("join"));
+		command.insert(QLatin1String("link"), dialog.inviteLink());
+	} else {
+		command.insert(QLatin1String("cmd"), QLatin1String("create_group"));
+		command.insert(QLatin1String("group_name"), dialog.groupName());
+	}
+	m_panel->clearGroup();
+	send(command);
+}
+
+void Controller::readEvents() {
+	while (m_agent.canReadLine()) {
+		const QJsonDocument line = QJsonDocument::fromJson(m_agent.readLine());
+		if (line.isObject()) {
+			handle(line.object());
+		}
+	}
+}
+
+void Controller::handle(const QJsonObject &event) {
+	const QString kind = event.value(QLatin1String("event")).toString();
+	if (kind == QLatin1String("ready")) {
+		const QJsonArray groups = event.value(QLatin1String("groups")).toArray();
+		m_panel->setGroups(groups);
+		if (!m_pendingInvite.isEmpty() || groups.isEmpty()) {
+			const QString invite = m_pendingInvite;
+			m_pendingInvite.clear();
+			setUp(invite);
+			return;
+		}
+		QString wanted = QSettings().value(QLatin1String("mumopolis/lastGroup")).toString();
+		bool known     = false;
+		for (const QJsonValue &group : groups) {
+			known = known || group.toObject().value(QLatin1String("group")).toString() == wanted;
+		}
+		if (!known) {
+			wanted = groups.first().toObject().value(QLatin1String("group")).toString();
+		}
+		send({ { QLatin1String("cmd"), QLatin1String("open") }, { QLatin1String("group"), wanted } });
+	} else if (kind == QLatin1String("group")) {
+		QSettings().setValue(QLatin1String("mumopolis/lastGroup"), event.value(QLatin1String("group")).toString());
+		const QString me = event.value(QLatin1String("me")).toString();
+		for (const QJsonValue &member : event.value(QLatin1String("members")).toArray()) {
+			if (member.toObject().value(QLatin1String("person")).toString() == me) {
+				m_myName = member.toObject().value(QLatin1String("name")).toString();
+			}
+		}
+		m_panel->setGroup(event);
+	} else if (kind == QLatin1String("voice")) {
+		connectVoice(event);
+	} else if (kind == QLatin1String("invite")) {
+		m_panel->showInvite(event.value(QLatin1String("link")).toString());
+	} else if (kind == QLatin1String("network")) {
+		m_panel->setStatus(
+			event.value(QLatin1String("router_opened")).toBool()
+				? tr("You are hosting. Your router opened a port for friends.")
+				: tr("You are hosting. Your router did not open a port by itself, so friends outside your home may "
+					 "not be able to reach you."));
+	} else if (kind == QLatin1String("waiting")) {
+		m_panel->setStatus(tr("Waiting for an admin to let you in. Tell them this code: %1")
+							   .arg(event.value(QLatin1String("code")).toString()));
+	} else if (kind == QLatin1String("pending")) {
+		m_panel->setPending(event.value(QLatin1String("people")).toArray());
+	} else if (kind == QLatin1String("chat")) {
+		m_panel->addChat(event);
+	} else if (kind == QLatin1String("connecting")) {
+		m_panel->setStatus(tr("Looking for the host…"));
+	} else if (kind == QLatin1String("offline")) {
+		m_panel->setStatus(tr("Offline: %1.").arg(event.value(QLatin1String("reason")).toString()));
+	} else if (kind == QLatin1String("removed")) {
+		m_window->on_qaServerDisconnect_triggered();
+		m_panel->clearGroup();
+		m_panel->setStatus(tr("You are no longer in that group."));
+	} else if (kind == QLatin1String("error")) {
+		m_panel->showProblem(event.value(QLatin1String("message")).toString());
+	}
+}
+
+void Controller::connectVoice(const QJsonObject &event) {
+	const unsigned short port = static_cast< unsigned short >(event.value(QLatin1String("port")).toInt());
+	{
+		QMutexLocker lock(&pinLock);
+		pinnedPort   = port;
+		pinnedDigest = QByteArray::fromHex(event.value(QLatin1String("server_certificate")).toString().toLatin1());
+	}
+	m_panel->setConnected();
+	m_window->connectMumopolis(event.value(QLatin1String("address")).toString(), port, serverName(m_myName),
+							   event.value(QLatin1String("password")).toString());
+}
+
+} // namespace Mumopolis

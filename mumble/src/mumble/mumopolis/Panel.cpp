@@ -1,0 +1,261 @@
+// MUMOPOLIS: new file.
+#include "Panel.h"
+
+#include "Controller.h"
+
+#include "Channel.h"
+#include "ClientUser.h"
+#include "Global.h"
+
+#include <QtCore/QDateTime>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPlainTextEdit>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QVBoxLayout>
+
+namespace Mumopolis {
+
+namespace {
+	unsigned int myChannel() {
+		const ClientUser *self = ClientUser::get(Global::get().uiSession);
+		return self && self->cChannel ? self->cChannel->iId : 0;
+	}
+
+	QString field(const QJsonObject &object, const char *name) {
+		return object.value(QLatin1String(name)).toString();
+	}
+
+	bool ask(QWidget *parent, const QString &question) {
+		QMessageBox box(QMessageBox::Question, QLatin1String("Mumopolis"), question,
+						QMessageBox::Yes | QMessageBox::Cancel, parent);
+		box.setTextFormat(Qt::PlainText);
+		return box.exec() == QMessageBox::Yes;
+	}
+} // namespace
+
+Panel::Panel(Controller *controller, QWidget *parent)
+	: QDockWidget(tr("Mumopolis"), parent), m_controller(controller), m_groups(new QComboBox), m_status(new QLabel),
+	  m_members(new QListWidget), m_requests(new QWidget), m_pending(new QListWidget),
+	  m_invite(new QPushButton(tr("Invite a friend"))), m_chat(new QPlainTextEdit), m_line(new QLineEdit) {
+	setObjectName(QLatin1String("qdwMumopolis"));
+	setFeatures(QDockWidget::DockWidgetMovable);
+
+	auto *body   = new QWidget;
+	auto *layout = new QVBoxLayout(body);
+
+	auto *top = new QHBoxLayout;
+	auto *add = new QPushButton(tr("Add group"));
+	top->addWidget(m_groups, 1);
+	top->addWidget(add);
+	layout->addLayout(top);
+
+	m_status->setWordWrap(true);
+	m_status->setTextFormat(Qt::PlainText);
+	m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	layout->addWidget(m_status);
+
+	auto *requests = new QVBoxLayout(m_requests);
+	requests->setContentsMargins(0, 0, 0, 0);
+	requests->addWidget(new QLabel(tr("Waiting to join. Check their code with them first.")));
+	m_pending->setMaximumHeight(80);
+	requests->addWidget(m_pending);
+	auto *buttons = new QHBoxLayout;
+	auto *approve = new QPushButton(tr("Let in"));
+	auto *refuse  = new QPushButton(tr("Refuse"));
+	buttons->addWidget(approve);
+	buttons->addWidget(refuse);
+	requests->addLayout(buttons);
+	m_requests->hide();
+	layout->addWidget(m_requests);
+
+	layout->addWidget(new QLabel(tr("Members")));
+	m_members->setContextMenuPolicy(Qt::CustomContextMenu);
+	layout->addWidget(m_members, 1);
+	m_invite->setEnabled(false);
+	layout->addWidget(m_invite);
+
+	layout->addWidget(new QLabel(tr("Chat in your channel (not saved)")));
+	m_chat->setReadOnly(true);
+	m_chat->setMaximumBlockCount(1000);
+	layout->addWidget(m_chat, 2);
+	m_line->setMaxLength(2000);
+	m_line->setPlaceholderText(tr("Type a message and press Enter"));
+	m_line->setEnabled(false);
+	layout->addWidget(m_line);
+	setWidget(body);
+
+	connect(add, &QPushButton::clicked, this, [this]() { m_controller->setUp(QString()); });
+	connect(m_groups, &QComboBox::activated, this, [this](int index) {
+		clearGroup();
+		m_controller->send({ { QLatin1String("cmd"), QLatin1String("open") },
+							 { QLatin1String("group"), m_groups->itemData(index).toString() } });
+	});
+	connect(approve, &QPushButton::clicked, this, [this]() { answer("approve"); });
+	connect(refuse, &QPushButton::clicked, this, [this]() { answer("refuse"); });
+	connect(m_invite, &QPushButton::clicked, this,
+			[this]() { m_controller->send({ { QLatin1String("cmd"), QLatin1String("invite") } }); });
+	connect(m_members, &QListWidget::customContextMenuRequested, this, &Panel::memberMenu);
+	connect(m_line, &QLineEdit::returnPressed, this, &Panel::sendChat);
+}
+
+void Panel::setGroups(const QJsonArray &groups) {
+	m_groups->clear();
+	for (const QJsonValue &value : groups) {
+		const QJsonObject group = value.toObject();
+		m_groups->addItem(field(group, "name").isEmpty() ? tr("Waiting to join") : field(group, "name"),
+						  field(group, "group"));
+	}
+}
+
+void Panel::setGroup(const QJsonObject &group) {
+	const QString id = field(group, "group");
+	int index        = m_groups->findData(id);
+	if (index < 0) {
+		m_groups->addItem(field(group, "name"), id);
+		index = m_groups->count() - 1;
+	}
+	m_groups->setItemText(index, field(group, "name"));
+	m_groups->setCurrentIndex(index);
+
+	m_me      = field(group, "me");
+	m_hosting = group.value(QLatin1String("hosting")).toBool();
+	m_members->clear();
+	for (const QJsonValue &value : group.value(QLatin1String("members")).toArray()) {
+		const QJsonObject member = value.toObject();
+		const bool creator       = member.value(QLatin1String("creator")).toBool();
+		const bool admin         = member.value(QLatin1String("admin")).toBool();
+		QString label            = field(member, "name");
+		if (creator) {
+			label += tr(" (host)");
+		} else if (admin) {
+			label += tr(" (admin)");
+		}
+		auto *item = new QListWidgetItem(label, m_members);
+		item->setData(Qt::UserRole, member);
+		if (field(member, "person") == m_me) {
+			m_admin = admin;
+		}
+	}
+	m_invite->setEnabled(m_hosting);
+	m_line->setEnabled(true);
+}
+
+void Panel::clearGroup() {
+	m_members->clear();
+	m_pending->clear();
+	m_requests->hide();
+	m_chat->clear();
+	m_invite->setEnabled(false);
+	m_line->setEnabled(false);
+	m_admin = false;
+}
+
+void Panel::setStatus(const QString &text) {
+	m_status->setText(text);
+}
+
+void Panel::setConnected() {
+	if (!m_hosting) {
+		setStatus(tr("Connected to the host."));
+	}
+}
+
+void Panel::setPending(const QJsonArray &people) {
+	m_pending->clear();
+	for (const QJsonValue &value : people) {
+		const QJsonObject person = value.toObject();
+		auto *item =
+			new QListWidgetItem(tr("%1, code %2").arg(field(person, "name"), field(person, "code")), m_pending);
+		item->setData(Qt::UserRole, person);
+	}
+	if (!people.isEmpty()) {
+		m_pending->setCurrentRow(0);
+		show();
+		QApplication::alert(window());
+	}
+	m_requests->setVisible(!people.isEmpty());
+}
+
+void Panel::answer(const char *command) {
+	const QListWidgetItem *item = m_pending->currentItem();
+	if (item) {
+		m_controller->send({ { QLatin1String("cmd"), QLatin1String(command) },
+							 { QLatin1String("device"), field(item->data(Qt::UserRole).toJsonObject(), "device") } });
+	}
+}
+
+void Panel::addChat(const QJsonObject &message) {
+	const unsigned int channel = static_cast< unsigned int >(message.value(QLatin1String("channel")).toInt());
+	if (channel != myChannel()) {
+		return;
+	}
+	const qint64 sent = static_cast< qint64 >(message.value(QLatin1String("sent")).toDouble());
+	// One message is one paragraph, so that no one can fake another's line.
+	QString text = field(message, "text");
+	text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+	m_chat->appendPlainText(
+		tr("[%1] %2: %3")
+			.arg(QDateTime::fromMSecsSinceEpoch(sent).toString(QLatin1String("HH:mm")), field(message, "name"), text));
+}
+
+void Panel::sendChat() {
+	const QString text = m_line->text().trimmed();
+	if (text.isEmpty()) {
+		return;
+	}
+	m_controller->send({ { QLatin1String("cmd"), QLatin1String("chat") },
+						 { QLatin1String("channel"), static_cast< int >(myChannel()) },
+						 { QLatin1String("text"), text } });
+	m_line->clear();
+}
+
+void Panel::showInvite(const QString &link) {
+	QGuiApplication::clipboard()->setText(link);
+	QMessageBox box(QMessageBox::Information, tr("Invite a friend"),
+					tr("The invite link is copied. Send it to one friend. It works once, for 24 hours, and you still "
+					   "have to let them in."),
+					QMessageBox::Ok, this);
+	box.setTextFormat(Qt::PlainText);
+	box.setDetailedText(link);
+	box.exec();
+}
+
+void Panel::showProblem(const QString &message) {
+	setStatus(tr("Problem: %1.").arg(message));
+}
+
+void Panel::memberMenu(const QPoint &where) {
+	const QListWidgetItem *item = m_members->itemAt(where);
+	if (!item || !m_admin) {
+		return;
+	}
+	const QJsonObject member = item->data(Qt::UserRole).toJsonObject();
+	const QString person     = field(member, "person");
+	if (member.value(QLatin1String("creator")).toBool() || person == m_me) {
+		return;
+	}
+	const bool admin = member.value(QLatin1String("admin")).toBool();
+
+	QMenu menu(this);
+	QAction *promote = menu.addAction(admin ? tr("Stop being admin") : tr("Make admin"));
+	QAction *remove  = menu.addAction(tr("Remove from the group"));
+	QAction *chosen  = menu.exec(m_members->viewport()->mapToGlobal(where));
+	// The list may have changed while the menu was open, so only copies made
+	// above are used from here.
+	if (chosen == promote) {
+		m_controller->send({ { QLatin1String("cmd"), QLatin1String("set_admin") },
+							 { QLatin1String("person"), person },
+							 { QLatin1String("admin"), !admin } });
+	} else if (chosen == remove && ask(this, tr("Remove %1 from the group?").arg(field(member, "name")))) {
+		m_controller->send({ { QLatin1String("cmd"), QLatin1String("remove") }, { QLatin1String("person"), person } });
+	}
+}
+
+} // namespace Mumopolis

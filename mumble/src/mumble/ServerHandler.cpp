@@ -11,6 +11,8 @@
 #endif
 
 #include "ServerHandler.h"
+// MUMOPOLIS:
+#include "mumopolis/Controller.h"
 
 #include "AudioInput.h"
 #include "AudioOutput.h"
@@ -383,7 +385,7 @@ void ServerHandler::setServerSynchronized(bool synchronized) {
 }
 
 void ServerHandler::hostnameResolved() {
-	ServerResolver *sr                    = qobject_cast< ServerResolver * >(QObject::sender());
+	ServerResolver *sr                    = qobject_cast< ServerResolver                    *>(QObject::sender());
 	QList< ServerResolverRecord > records = sr->records();
 
 	// Exit the ServerHandler thread's event loop with an
@@ -556,6 +558,16 @@ void ServerHandler::setSslErrors(const QList< QSslError > &errors) {
 
 	qscCert                      = connection->peerCertificateChain();
 	QList< QSslError > newErrors = errors;
+
+	// MUMOPOLIS: our agent says which certificate its server has (ARC-4).
+	if (Mumopolis::isAgentAddress(qsHostName, usPort)) {
+		if (!qscCert.isEmpty() && Mumopolis::certificateMatches(qscCert.at(0).toDer())) {
+			connection->proceedAnyway();
+		} else {
+			qlErrors = errors;
+		}
+		return;
+	}
 
 #ifdef Q_OS_WIN
 	bool bRevalidate = false;
@@ -820,8 +832,13 @@ void ServerHandler::serverConnectionConnected() {
 	if (!qscCert.isEmpty()) {
 		// Get the server's immediate SSL certificate
 		const QSslCertificate &qsc = qscCert.first();
-		qbaDigest                  = sha1(qsc.publicKey().toDer());
-		bUdp                       = database->getUdp(qbaDigest);
+		// MUMOPOLIS: also when no certificate error was raised (ARC-4).
+		if (Mumopolis::isAgentAddress(qsHostName, usPort) && !Mumopolis::certificateMatches(qsc.toDer())) {
+			disconnect();
+			return;
+		}
+		qbaDigest = sha1(qsc.publicKey().toDer());
+		bUdp      = database->getUdp(qbaDigest);
 	} else {
 		// Shouldn't reach this
 		qCritical("Server must have a certificate. Dropping connection");
@@ -930,10 +947,10 @@ void ServerHandler::serverConnectionConnected() {
 				qhaRemote.toSockaddr(&addr);
 
 				if (qhaRemote.isV6()) {
-					auto addrIn       = reinterpret_cast< sockaddr_in6 * >(&addr);
+					auto addrIn       = reinterpret_cast< sockaddr_in6       *>(&addr);
 					addrIn->sin6_port = htons(usResolvedPort);
 				} else {
-					auto addrIn      = reinterpret_cast< sockaddr_in * >(&addr);
+					auto addrIn      = reinterpret_cast< sockaddr_in      *>(&addr);
 					addrIn->sin_port = htons(usResolvedPort);
 				}
 
@@ -1092,6 +1109,10 @@ void ServerHandler::banUser(unsigned int uiSession, const QString &reason, bool 
 }
 
 void ServerHandler::sendUserTextMessage(unsigned int uiSession, const QString &message_) {
+	// MUMOPOLIS: the server must never receive message text (SEC-7).
+	if (Mumopolis::isAgentAddress(qsHostName, usPort)) {
+		return;
+	}
 	MumbleProto::TextMessage mptm;
 	mptm.add_session(uiSession);
 	mptm.set_message(u8(message_));
@@ -1099,6 +1120,10 @@ void ServerHandler::sendUserTextMessage(unsigned int uiSession, const QString &m
 }
 
 void ServerHandler::sendChannelTextMessage(unsigned int channel, const QString &message_, bool tree) {
+	// MUMOPOLIS: the server must never receive message text (SEC-7).
+	if (Mumopolis::isAgentAddress(qsHostName, usPort)) {
+		return;
+	}
 	MumbleProto::TextMessage mptm;
 	if (tree) {
 		mptm.add_tree_id(channel);

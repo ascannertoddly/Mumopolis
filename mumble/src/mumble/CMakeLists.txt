@@ -176,6 +176,13 @@ set(MUMBLE_SOURCES
 	"LookConfig.h"
 	"LookConfig.ui"
 	"MainWindow.cpp"
+	# MUMOPOLIS: the screens for groups, invites and chat.
+	"mumopolis/Controller.cpp"
+	"mumopolis/Controller.h"
+	"mumopolis/Panel.cpp"
+	"mumopolis/Panel.h"
+	"mumopolis/SetupDialog.cpp"
+	"mumopolis/SetupDialog.h"
 	"MainWindow.h"
 	"MainWindow.ui"
 	"Markdown.cpp"

@@ -19,7 +19,9 @@
 #include "Log.h"
 #include "Logger.h"
 #include "MainWindow.h"
+// MUMOPOLIS:
 #include "ServerHandler.h"
+#include "mumopolis/Controller.h"
 #ifdef USE_ZEROCONF
 #	include "Zeroconf.h"
 #endif
@@ -521,7 +523,10 @@ int main(int argc, char **argv) {
 			if (!options.rpcMode) {
 				QString qHyperlink = QString::fromStdString(*options.hyperlink);
 				QUrl u             = QUrl::fromEncoded(qHyperlink.toUtf8());
-				if (u.isValid() && (u.scheme() == QLatin1String("mumble"))) {
+				if (u.isValid()
+					&& (u.scheme() == QLatin1String("mumble")
+						// MUMOPOLIS: an invite link (INV-1).
+						|| u.scheme() == QLatin1String("mumopolis"))) {
 					url = u;
 				} else {
 					QFile f(qHyperlink);
@@ -865,9 +870,12 @@ int main(int argc, char **argv) {
 				Global::get().s.kpCertificate = kp;
 		}
 		if (!CertWizard::validateCert(Global::get().s.kpCertificate)) {
-			CertWizard *cw = new CertWizard(Global::get().mw);
-			cw->exec();
-			delete cw;
+			// MUMOPOLIS: no certificate questions; one is made below (VOI-6).
+			if (!Mumopolis::enabled()) {
+				CertWizard *cw = new CertWizard(Global::get().mw);
+				cw->exec();
+				delete cw;
+			}
 
 			if (!CertWizard::validateCert(Global::get().s.kpCertificate)) {
 				Global::get().s.kpCertificate = CertWizard::generateNewCert();
@@ -906,7 +914,11 @@ int main(int argc, char **argv) {
 	Global::get().mw->msgBox(MainWindow::tr("Skipping version check in debug mode."));
 #endif // QT_NO_DEBUG
 
-	if (url.isValid()) {
+	// MUMOPOLIS: the agent decides where to connect.
+	if (Mumopolis::enabled()) {
+		auto *mumopolis = new Mumopolis::Controller(Global::get().mw);
+		mumopolis->start(url.scheme() == QLatin1String("mumopolis") ? url.toString() : QString());
+	} else if (url.isValid()) {
 		OpenURLEvent *oue = new OpenURLEvent(url);
 		qApp->postEvent(Global::get().mw, oue);
 #ifdef Q_OS_MACOS

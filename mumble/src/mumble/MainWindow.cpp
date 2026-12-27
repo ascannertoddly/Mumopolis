@@ -4,6 +4,8 @@
 // Mumble source tree or at <https://www.mumble.info/LICENSE>.
 
 #include "MainWindow.h"
+// MUMOPOLIS:
+#include "mumopolis/Controller.h"
 
 #include "ACL.h"
 #include "ACLEditor.h"
@@ -126,7 +128,9 @@ MainWindow::MainWindow(QWidget *p)
 	else
 		SvgIcon::addSvgPixmapsToIcon(qiIcon, QLatin1String("skin:mumble.svg"));
 #else
-	{ SvgIcon::addSvgPixmapsToIcon(qiIcon, QLatin1String("skin:mumble.svg")); }
+	{
+		SvgIcon::addSvgPixmapsToIcon(qiIcon, QLatin1String("skin:mumble.svg"));
+	}
 
 	// Set application icon except on MacOSX, where the window-icon
 	// shown in the title-bar usually serves as a draggable version of the
@@ -610,6 +614,10 @@ void MainWindow::updateWindowTitle() {
 		title += QString::fromLatin1(" | %1").arg(Global::get().windowTitlePostfix);
 	}
 
+	// MUMOPOLIS: our own name (VOI-7). Mumble is credited in the About dialog.
+	if (Mumopolis::enabled()) {
+		title.replace(tr("Mumble"), QLatin1String("Mumopolis"));
+	}
 	setWindowTitle(title);
 }
 
@@ -1228,6 +1236,21 @@ void MainWindow::on_qaMoveBack_triggered() {
 	handler->joinChannel(Global::get().uiSession, prevChannel->iId);
 
 	qaMoveBack->setEnabled(!m_previousChannels.empty());
+}
+
+static void recreateServerHandler();
+
+// MUMOPOLIS: connect to the port our agent listens on, without dialogs.
+void MainWindow::connectMumopolis(const QString &host, unsigned short port, const QString &user,
+								  const QString &password) {
+	recreateServerHandler();
+	rtLast       = MumbleProto::Reject_RejectType_None;
+	bRetryServer = true;
+	qaServerDisconnect->setEnabled(true);
+	// Our own chat replaces Mumble's text messages, which the server reads.
+	qteChat->hide();
+	Global::get().sh->setConnectionInfo(host, port, user, password);
+	Global::get().sh->start(QThread::TimeCriticalPriority);
 }
 
 static void recreateServerHandler() {

@@ -288,8 +288,8 @@ async fn m1_invite_approve_talk_chat_remove() {
         device: request.device,
     })
     .await;
-    let bob_voice = bob.voice().await;
     let members = bob.members(2).await;
+    let bob_voice = bob.voice().await;
     assert_eq!(bob_voice.certificate, ann_voice.certificate);
 
     // Voice: from Bob through both agents to the server, and on to Ann.

@@ -563,6 +563,15 @@ impl Log {
         if state.members.contains_key(&device.person) {
             return Err(Error::NotAllowed("already a member"));
         }
+        // The voice server tells people apart by name (ID-3).
+        let taken = name.to_lowercase();
+        if state
+            .members
+            .values()
+            .any(|m| m.name.to_lowercase() == taken)
+        {
+            return Err(Error::NotAllowed("someone in the group has that name"));
+        }
         let key = self
             .current_key(identity)
             .ok_or(Error::NotAllowed("this device lacks the group key"))?;

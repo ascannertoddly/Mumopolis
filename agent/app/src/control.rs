@@ -70,6 +70,12 @@ pub enum Event {
         link: String,
         expires: u64,
     },
+    /// Sent when we start hosting: the UDP port, and whether the router
+    /// agreed to forward it.
+    Network {
+        port: u16,
+        router_opened: bool,
+    },
     /// Read this code to the admin who is approving you (INV-2).
     Waiting {
         code: String,

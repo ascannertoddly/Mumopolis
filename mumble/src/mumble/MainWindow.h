@@ -458,6 +458,8 @@ public:
 	void logChangeNotPermanent(const QString &actionName, ClientUser *const p) const;
 
 	void openServerConnectDialog(bool autoconnect = false);
+	// MUMOPOLIS: connect to the port our agent listens on, without dialogs.
+	void connectMumopolis(const QString &host, unsigned short port, const QString &user, const QString &password);
 	void disconnectFromServer();
 	void addServerAsFavorite();
 	void openServerInformationDialog();

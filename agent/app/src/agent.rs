@@ -547,8 +547,12 @@ impl Agent {
         let session = self.session.as_ref().context("just opened")?;
         match &session.role {
             Role::Host(hosting) => {
-                self.emit_voice(&hosting.server.certificate)?;
+                self.emit(Event::Network {
+                    port: session.endpoint.local_addr()?.port(),
+                    router_opened: hosting.mapping.is_some(),
+                });
                 self.emit_group();
+                self.emit_voice(&hosting.server.certificate)?;
             }
             Role::Member(_) => self.reconnect(Duration::ZERO),
         }
@@ -1114,8 +1118,8 @@ impl Agent {
                 session.log = Some(log);
                 session.upstream.send_replace(Upstream::Host(connection));
                 self.store.save_group(&session.group)?;
-                self.emit_voice(&server_certificate)?;
                 self.emit_group();
+                self.emit_voice(&server_certificate)?;
             }
             ToMember::Ops(ops) => {
                 if let Some(log) = &mut session.log {

@@ -45,7 +45,9 @@ jobs:
       - name: Static scan of changed C++
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck >/dev/null
-          grep -rlE '^// MUMOPOLIS:' mumble/src | xargs cppcheck --error-exitcode=1 --quiet \
+          # duplInheritedMember is upstream's own style in headers we do not change.
+          grep -rlE '^// MUMOPOLIS:' mumble/src | xargs cppcheck --error-exitcode=1 --quiet --language=c++ \
+            --suppress=duplInheritedMember \
             --enable=warning,portability --library=qt --inline-suppr --suppress=missingInclude \
             --suppress=missingIncludeSystem --suppress=unknownMacro --suppress=uninitMemberVar
 
