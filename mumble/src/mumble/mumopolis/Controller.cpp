@@ -21,6 +21,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QThread>
 #include <QtWidgets/QListWidget>
 
 namespace Mumopolis {
@@ -108,8 +109,12 @@ void openInvite(const QString &link) {
 }
 
 void openEveryDialog(MainWindow *window) {
+	// At a person's pace: audio that is stopped the instant it starts can abort.
 	const auto shown = [](const char *name) {
-		QCoreApplication::processEvents();
+		for (int i = 0; i < 20; ++i) {
+			QCoreApplication::processEvents();
+			QThread::msleep(50);
+		}
 		qWarning("Mumopolis dialog check: %s opened", name);
 	};
 	{
