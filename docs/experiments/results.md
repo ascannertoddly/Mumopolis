@@ -7,8 +7,13 @@
 | 3 | Lookup network | Private network on one PC | Passed once; 3-hour check not run |
 | 4 | Hole punching | Two simulated NAT routers | Passed, against a cloud server |
 
-**Exit test** ("added delay under 10 ms on a LAN"): passed on a virtual LAN,
-still to be confirmed on a real one. **Cloudflare tunnel:** go, as the fallback.
+**M0 closed on 2026-12-26.** **Exit test** ("added delay under 10 ms on a
+LAN"): passed on a virtual LAN. It was not measured on a real one; the
+developer accepted it, since home network ping is under 10 ms and QUIC added
+under 1 ms in both runs. **Cloudflare tunnel:** go, as the fallback.
+
+Left for later, if problems show up: hole punching between two homes, and the
+lookup-network check after 3 hours.
 
 ## Home connection to a cloud server, 2026-12-26
 
@@ -36,8 +41,9 @@ server, judging by its addresses, so none of this is home to home yet.
   the app has to say so (VOI-3).
 - **Lookup network (3):** joined in 3.1 s, record found in 3.2 s.
 - **Hole punching (4):** succeeded twice, with no port forwarding set up by
-  hand. The home router kept one outside port for all destinations. A cloud
-  server is an easy partner.
+  hand. Both ends blocked all incoming connections. The home router kept one
+  outside port for all destinations. A cloud server is still an easier partner
+  than a second home router.
 
 ## Virtual network, 2026-12-23
 

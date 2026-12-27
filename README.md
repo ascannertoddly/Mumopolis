@@ -4,7 +4,7 @@ Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 [Mumble](https://www.mumble.info/). One of the friends in the group hosts it
 from home; no hosted server of our own is involved.
 
-**Status:** early development (milestone M0). There is nothing to install yet.
+**Status:** early development (M0 finished, M1 next). There is nothing to install yet.
 
 ## Building on Linux
 
