@@ -65,3 +65,5 @@ that builds it.
 | A15 | Lending to friends is on by default; friends of friends is off. | The request asks for a setting that can be turned off; strangers are a bigger step. |
 | A16 | A friend is anyone who shares a group with you; there is no friend list. | Nothing extra to set up. |
 | A17 | A PC is set up to stand by in advance, by any member who is its owner's friend. | It must work when the creator is offline. |
+| A18 | The outside address comes from api.ipify.org, with STUN as the fallback (CON-4). | Asked for after the first Windows test. It works over ordinary HTTPS, and the service says it keeps no visitor information. |
+| A19 | The host tells a removed member it was removed when that member next connects. | A member who was away would otherwise retry forever. They learn only their own removal. |

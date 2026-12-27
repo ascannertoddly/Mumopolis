@@ -42,6 +42,16 @@ pub enum ToHost {
     Chat(Envelope),
 }
 
+/// Why the host said no, so that the newcomer knows what to do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Refusal {
+    /// A bad, used or expired invite, or an admin said no.
+    NotAccepted,
+    /// Someone in the group already has the name asked for.
+    NameTaken,
+    Full,
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum ToMember {
     /// Sent first, so that the member can check who is hosting.
@@ -50,7 +60,7 @@ pub enum ToMember {
     },
     /// INV-2: nothing about the group until an admin approves.
     Waiting,
-    Refused,
+    Refused(Refusal),
     /// The member's state: the whole log and how to log in to the server.
     Welcome {
         ops: Vec<SignedOp>,

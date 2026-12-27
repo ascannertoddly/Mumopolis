@@ -14,10 +14,23 @@
 - **CON-3** One UDP port per PC (random, remembered), plus the same TCP number
   for ARC-8. Router mappings are leases, renewed while running and removed on
   exit.
-- **CON-4** Public STUN servers report this PC's outside address. The list is
-  configurable. They learn the IP address only.
+- **CON-4** api.ipify.org, a web service that reports the caller's address and
+  says it keeps no visitor information, is asked for this PC's outside IPv4
+  address. Public STUN servers are the fallback when it does not answer. Both
+  are configurable and learn the IP address only. Invites always carry the
+  outside address with this PC's own port, as well as any port the router
+  opened, so that a forward made by hand works.
 - **CON-5** Reachability from outside is tested by another member. With none
-  online it is shown as "not yet known".
+  online it is shown as "not yet known". The host also tries its own outside
+  address through the router. Success shows that the port is open. Failure
+  proves nothing, because many routers cannot do this.
+- **CON-15** The app says what it found and what to do about it: whether the
+  router opened a port and if not why, which UDP port to forward to which local
+  address, and whether a second router or the internet provider is in the way.
+  "Check again" repeats the checks without restarting.
+- **CON-16** Each new try to reach a host uses a new source port. A router that
+  saw earlier tries go unanswered can otherwise keep refusing them after a port
+  forward has been added.
 
 ## Tunnels
 

@@ -17,7 +17,7 @@ pub struct Server {
     pub address: SocketAddr,
     /// SHA-256 of the server's certificate, which members' clients check.
     pub certificate: [u8; 32],
-    _child: Child,
+    child: Child,
     #[cfg(windows)]
     _group: mumo_windows::KillTogether,
 }
@@ -50,6 +50,11 @@ fn settings(dir: &Path, port: u16, password: &str) -> String {
 }
 
 impl Server {
+    /// Wait until it has gone, so that its files can be removed.
+    pub async fn stop(mut self) {
+        let _ = self.child.kill().await;
+    }
+
     pub async fn start(program: &Path, dir: &Path, password: &str) -> anyhow::Result<Self> {
         let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port();
         let ini = dir.join("server.ini");
@@ -95,7 +100,7 @@ impl Server {
                 return Ok(Self {
                     address,
                     certificate,
-                    _child: child,
+                    child,
                     #[cfg(windows)]
                     _group: group,
                 });

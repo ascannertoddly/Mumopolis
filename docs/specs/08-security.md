@@ -13,7 +13,7 @@ and members' PCs.
   voice (D4).
 - A PC lent by a non-member (spec 09) cannot read chat but can technically
   hear voice; the group accepts this with a warning (D19).
-- Tunnel companies, STUN servers, DHT nodes, internet providers and the
+- Tunnel companies, the address service (ipify), STUN servers, DHT nodes, internet providers and the
   local network are not trusted with content.
 - Guests on public servers are hostile until shown otherwise.
 
@@ -70,7 +70,8 @@ The complete list. Adding one needs a change here.
 |---|---|---|
 | Members' agents | The product | Local only mode limits to the local network |
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
-| STUN servers | Learn outside address | Yes |
+| api.ipify.org (HTTPS) | Learn outside address | Yes, with Local only |
+| STUN servers | Learn outside address if ipify does not answer | Yes |
 | BitTorrent DHT | Find friends | Yes |
 | Cloudflare | Tunnels | Off by default |
 | github.com | Updates and optional tool downloads | Yes |

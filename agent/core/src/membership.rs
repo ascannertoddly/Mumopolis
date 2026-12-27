@@ -254,6 +254,29 @@ impl Log {
         ids.into_iter().map(|(_, id)| id).collect()
     }
 
+    /// If this device was removed, the operations that show it: the removal
+    /// and everything its author had seen.
+    pub fn removal_of(&self, device: &DeviceId) -> Option<Vec<SignedOp>> {
+        if self.state().person_of(device).is_some() {
+            return None;
+        }
+        let person = self.nodes.values().find_map(|n| match &n.body.action {
+            Action::Admit { device: d, .. } if d.device == *device => Some(d.person),
+            _ => None,
+        })?;
+        let (id, node) = self.nodes.iter().find(
+            |(_, n)| matches!(n.body.action, Action::Remove { person: p, .. } if p == person),
+        )?;
+        let wanted = |other: &OpId| other == id || node.ancestors.contains(other);
+        Some(
+            self.ordered()
+                .into_iter()
+                .filter(wanted)
+                .map(|id| self.nodes[&id].signed.clone())
+                .collect(),
+        )
+    }
+
     /// Add operations from another copy, in any order. Nothing is added if any
     /// of them is bad. Returns how many were new.
     pub fn merge(&mut self, ops: impl IntoIterator<Item = SignedOp>) -> Result<usize> {

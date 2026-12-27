@@ -63,3 +63,10 @@ jobs:
 
       - name: SEC-20 idle traffic check
         run: sudo tests/sec20_idle_capture.sh build/mumble
+
+      # Two agents on either side of a simulated home router.
+      - name: CON-2 router tests
+        run: |
+          sudo apt-get install -y -qq miniupnpd miniupnpd-nftables nftables iproute2 >/dev/null
+          sudo systemctl stop miniupnpd || true
+          sudo tests/router_sim.py agent/target/debug/mumo-agent build/mumble/mumble-server

@@ -11,17 +11,17 @@ use anyhow::{bail, ensure, Context};
 use mumo_core::identity::{check_name, DeviceCert, DeviceId, Identity, PersonId};
 use mumo_core::invite::{self, Invite};
 use mumo_core::membership::{GroupId, Log, SignedOp};
-use mumo_core::wire::{self, JoinRequest, Pending, ToHost, ToMember};
+use mumo_core::wire::{self, JoinRequest, Pending, Refusal, ToHost, ToMember};
 use mumo_core::{chat, crypto};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use serde::de::DeserializeOwned;
 use tokio::sync::{mpsc, watch, Semaphore};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
-use crate::control::{Command, Event, GroupSummary, MemberInfo, PendingInfo};
+use crate::control::{Command, Event, GroupSummary, MemberInfo, Network, PendingInfo};
 use crate::forward::{self, LocalPort, Upstream};
-use crate::portmap::Mapping;
+use crate::outside::{is_private, Outside, Router};
 use crate::server::Server;
 use crate::store::{Group, IssuedInvite, Store};
 use crate::{net, stun};
@@ -34,6 +34,7 @@ const MAX_INVITES: usize = 50;
 /// Chat messages a member may send in ten seconds.
 const CHAT_BURST: usize = 30;
 const QUEUE: usize = 256;
+const NOT_THE_HOST: &str = "that is not the host";
 
 pub struct Options {
     /// Mumble's server program, needed to host.
@@ -42,6 +43,8 @@ pub struct Options {
     pub local_only: bool,
     /// CON-4.
     pub stun_servers: Vec<String>,
+    /// Where to ask for the outside address first (CON-4).
+    pub ip_service: String,
     /// Extra addresses to put in invites.
     pub advertise: Vec<SocketAddr>,
 }
@@ -65,6 +68,12 @@ enum Message {
     },
     FromHost(ToMember),
     HostGone,
+    /// A round of trying to reach the host failed.
+    DialFailed {
+        round: u32,
+        someone_else_answered: bool,
+    },
+    SelfTest(bool),
 }
 
 /// Messages carry the number of the session they belong to, so that late ones
@@ -97,13 +106,17 @@ struct Hosting {
     addresses: Vec<SocketAddr>,
     peers: HashMap<u64, Peer>,
     next_peer: u64,
-    mapping: Option<Mapping>,
+    outside: Outside,
+    self_test_passed: bool,
+    friend_reached: bool,
 }
 
 #[derive(Default)]
 struct Joined {
     host: Option<(Connection, mpsc::Sender<Vec<u8>>)>,
     pending: Vec<Pending>,
+    /// The task trying to reach the host.
+    dialing: Option<AbortHandle>,
 }
 
 enum Role {
@@ -262,65 +275,118 @@ struct Target {
     join: Option<(String, [u8; 16])>,
 }
 
-/// Try one address. Nothing about us is sent until the other side has shown it
-/// is the host we expect.
+/// Try one address: is the host we expect there? Nothing about us is sent yet
+/// but our key, as part of the handshake.
 async fn attempt(
     endpoint: Endpoint,
     address: SocketAddr,
-    target: Target,
+    host: PersonId,
 ) -> anyhow::Result<(Connection, SendStream, RecvStream)> {
     let address = net::dial_address(&endpoint, address);
     let connection = endpoint.connect(address, "mumopolis")?.await?;
-    let (mut send, mut recv) = connection.accept_bi().await?;
+    let (send, mut recv) = connection.accept_bi().await?;
     let ToMember::Hello { device } = read_frame(&mut recv, wire::MAX_STRANGER_FRAME).await? else {
         bail!("no greeting");
     };
     device.verify()?;
     ensure!(
-        device.person == target.host && device.device == net::peer_device(&connection)?,
-        "that is not the host"
+        device.person == host && device.device == net::peer_device(&connection)?,
+        NOT_THE_HOST
     );
+    Ok((connection, send, recv))
+}
+
+/// Say who we are, on the one connection we keep. The host has one place per
+/// device, so greeting it on several would have each push out the last.
+async fn introduce(
+    connection: &Connection,
+    send: &mut SendStream,
+    target: &Target,
+) -> anyhow::Result<()> {
     let join = match &target.join {
         Some((name, secret)) => Some(JoinRequest {
             invite: Invite::secret_id(secret),
-            proof: invite::proof(secret, &net::binding(&connection)?),
+            proof: invite::proof(secret, &net::binding(connection)?),
             name: name.clone(),
         }),
         None => None,
     };
     let hello = ToHost::Hello {
-        device: target.me,
+        device: target.me.clone(),
         join,
     };
     send.write_all(&wire::frame(&hello)).await?;
-    Ok((connection, send, recv))
+    Ok(())
 }
 
-/// Try every known address at once and keep the first that works.
+/// Try every known address at once and keep the first that works. Says so
+/// after each round that fails, and tries again, less often as time goes on.
 async fn dial(endpoint: Endpoint, target: Target, inbox: Inbox, delay: Duration) {
     sleep(delay).await;
     let mut wait = Duration::from_secs(2);
-    loop {
+    for round in 1.. {
+        // A router remembers where an unanswered packet went, and our retries
+        // would keep that memory alive past a port forward added since. A new
+        // source port is a new question to it (CON-16). If no socket can be
+        // had, the old one still works.
+        if let Ok(socket) = net::bind(0) {
+            let _ = endpoint.rebind(socket);
+        }
         let mut attempts = JoinSet::new();
         for address in &target.addresses {
-            let attempt = attempt(endpoint.clone(), *address, target.clone());
+            let attempt = attempt(endpoint.clone(), *address, target.host);
             attempts.spawn(timeout(HANDSHAKE_TIME, attempt));
         }
+        let mut someone_else_answered = false;
         while let Some(result) = attempts.join_next().await {
-            if let Ok(Ok(Ok((connection, send, recv)))) = result {
-                inbox
-                    .send(Message::Linked {
-                        connection,
-                        send,
-                        recv,
-                    })
-                    .await;
-                return;
+            match result {
+                Ok(Ok(Ok((connection, mut send, recv)))) => {
+                    if introduce(&connection, &mut send, &target).await.is_err() {
+                        continue;
+                    }
+                    inbox
+                        .send(Message::Linked {
+                            connection,
+                            send,
+                            recv,
+                        })
+                        .await;
+                    return;
+                }
+                Ok(Ok(Err(error))) => {
+                    someone_else_answered |= error.to_string() == NOT_THE_HOST;
+                }
+                _ => {}
             }
         }
+        inbox
+            .send(Message::DialFailed {
+                round,
+                someone_else_answered,
+            })
+            .await;
         sleep(wait).await;
         wait = (wait * 2).min(Duration::from_secs(30));
     }
+}
+
+/// Why nothing answered, as far as the addresses tell.
+fn unreachable_reason(addresses: &[SocketAddr], round: u32, someone_else: bool) -> String {
+    if someone_else {
+        return "another computer answered where the host should be; ask for a new invite"
+            .to_owned();
+    }
+    let outside = addresses.iter().any(|a| match a.ip() {
+        std::net::IpAddr::V4(ip) => !is_private(ip),
+        std::net::IpAddr::V6(ip) => !ip.is_loopback(),
+    });
+    let hint = if outside {
+        "check that the host is running Mumopolis and what it says about the router"
+    } else {
+        "the invite only holds home network addresses, so it works from the host's home only; \
+         the host should choose Check again and send a new invite"
+    };
+    format!("the host did not answer (try {round}); {hint}. Still trying")
 }
 
 impl Agent {
@@ -347,10 +413,8 @@ impl Agent {
         let _ = self.events.send(event);
     }
 
-    /// Run until the client says quit or goes away.
-    pub async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let groups = self
-            .store
+    fn summaries(&self) -> Vec<GroupSummary> {
+        self.store
             .groups()
             .into_iter()
             .map(|g| GroupSummary {
@@ -360,7 +424,19 @@ impl Agent {
                     .unwrap_or_default(),
                 hosting: g.hosting,
             })
-            .collect();
+            .collect()
+    }
+
+    fn emit_groups(&self) {
+        self.emit(Event::Groups {
+            groups: self.summaries(),
+            open: self.session.as_ref().map(|s| hex::encode(s.group.id)),
+        });
+    }
+
+    /// Run until the client says quit or goes away.
+    pub async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
+        let groups = self.summaries();
         self.emit(Event::Ready { groups });
         loop {
             tokio::select! {
@@ -374,7 +450,7 @@ impl Agent {
                 },
                 Some((session, message)) = self.received.recv() => {
                     if session == self.sessions {
-                        if let Err(error) = self.message(message) {
+                        if let Err(error) = self.message(message).await {
                             self.emit(Event::Error { message: error.to_string() });
                         }
                     }
@@ -393,9 +469,8 @@ impl Agent {
             tasks.shutdown().await;
             drop(session.endpoint);
             if let Role::Host(hosting) = session.role {
-                if let Some(mapping) = hosting.mapping {
-                    mapping.close().await;
-                }
+                hosting.server.stop().await;
+                hosting.outside.close().await;
             }
         }
         self.sessions += 1;
@@ -420,7 +495,10 @@ impl Agent {
                     joining: None,
                 };
                 self.store.save_group(&group)?;
-                self.open(group).await
+                let opened = self.open(group).await;
+                // Listed even if it could not start, so it can be removed.
+                self.emit_groups();
+                opened
             }
             Command::Join { link, my_name } => {
                 check_name(&my_name)?;
@@ -429,10 +507,25 @@ impl Agent {
                     invite.expires > now().as_secs(),
                     "that invite has expired; ask for a new one"
                 );
-                ensure!(
-                    self.store.group(&invite.group).is_err(),
-                    "you already have that group"
-                );
+                if let Ok(mut known) = self.store.group(&invite.group) {
+                    ensure!(
+                        !known.hosting,
+                        "that invite is for the group this PC hosts; send it to a friend"
+                    );
+                    // Already a member: the invite brings newer addresses.
+                    // Not yet let in: start again with the new invite.
+                    if !known.ops.is_empty() {
+                        ensure!(
+                            known.host_person == invite.inviter,
+                            "that invite is from someone who does not host this group"
+                        );
+                        known.host_addresses = invite.addresses;
+                        self.store.save_group(&known)?;
+                        let opened = self.open(known).await;
+                        self.emit_groups();
+                        return opened;
+                    }
+                }
                 let group = Group {
                     id: invite.group,
                     ops: Vec::new(),
@@ -445,19 +538,26 @@ impl Agent {
                     joining: Some(invite.secret),
                 };
                 self.store.save_group(&group)?;
-                self.open(group).await
+                let opened = self.open(group).await;
+                self.emit_groups();
+                opened
             }
             Command::Open { group } => {
                 let group = self.store.group(&id(&group)?)?;
-                self.open(group).await
+                let opened = self.open(group).await;
+                self.emit_groups();
+                opened
             }
             Command::Leave { group } => {
                 let group: GroupId = id(&group)?;
                 if self.session.as_ref().is_some_and(|s| s.group.id == group) {
                     self.close().await;
                 }
-                self.store.delete_group(&group)
+                self.store.delete_group(&group)?;
+                self.emit_groups();
+                Ok(())
             }
+            Command::Retry {} => self.retry().await,
             Command::Invite {} => self.invite(),
             Command::Approve { device } => self.approve(id(&device)?),
             Command::Refuse { device } => self.refuse(id(&device)?),
@@ -479,39 +579,115 @@ impl Agent {
         }
     }
 
-    /// The socket, and the addresses others might reach it on.
-    async fn listen(&self) -> anyhow::Result<(Endpoint, Vec<SocketAddr>, Option<Mapping>)> {
+    /// The socket, and how others might reach it.
+    async fn listen(&self) -> anyhow::Result<(Endpoint, Outside)> {
         let port = self.store.port()?;
         let socket = bind_remembered(port).await?;
         let port = socket.local_addr()?.port();
-        let mut addresses = self.options.advertise.clone();
-        // Port 0 in an extra address means "the port in use".
-        for address in addresses.iter_mut().filter(|a| a.port() == 0) {
-            address.set_port(port);
-        }
-        addresses.extend(net::local_addresses(port));
         socket.set_nonblocking(true)?;
         let socket = tokio::net::UdpSocket::from_std(socket)?;
-        let mut mapping = None;
-        if !self.options.local_only {
-            let mut outside = None;
+        let outside = if self.options.local_only {
+            Outside::local_only(port)
+        } else {
+            let mut seen = None;
             for server in &self.options.stun_servers {
-                outside = stun::query(&socket, server).await;
-                if outside.is_some() {
+                seen = stun::query(&socket, server).await;
+                if seen.is_some() {
                     break;
                 }
             }
-            mapping = Mapping::open(port).await;
-            if let Some(mapping) = &mapping {
-                // The forwarded port on the router's outside address.
-                let ip = mapping.external_ip.or(outside.map(|a| a.ip()));
-                addresses.extend(ip.map(|ip| SocketAddr::new(ip, mapping.external_port)));
-            }
-            addresses.extend(outside);
-        }
-        addresses.dedup();
+            Outside::look(port, &self.options.ip_service, seen).await
+        };
         let endpoint = net::endpoint(socket.into_std()?, &self.identity, true)?;
-        Ok((endpoint, addresses, mapping))
+        Ok((endpoint, outside))
+    }
+
+    fn emit_network(&self) {
+        let Some(Session {
+            role: Role::Host(hosting),
+            ..
+        }) = &self.session
+        else {
+            return;
+        };
+        let outside = &hosting.outside;
+        let text = |ip: Option<std::net::Ipv4Addr>| ip.map(|i| i.to_string()).unwrap_or_default();
+        self.emit(Event::Network(Network {
+            port: outside.port,
+            local_address: text(outside.lan),
+            public_address: text(outside.public),
+            router: match outside.router {
+                Router::Off => "off",
+                Router::Opened => "opened",
+                Router::Closed => "closed",
+                Router::NotNeeded => "not_needed",
+            }
+            .to_owned(),
+            problem: outside.problem.clone(),
+            second_router: outside.second_router,
+            self_test_passed: hosting.self_test_passed,
+            friend_reached: hosting.friend_reached,
+        }));
+    }
+
+    /// Connect to our own outside address. Many routers do not allow that
+    /// from inside, so only success means anything.
+    fn test_front_door(&mut self) {
+        let inbox = Inbox {
+            session: self.sessions,
+            sender: self.inbox.clone(),
+        };
+        let me = self.identity.device_id();
+        let identity = self.identity.clone();
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let Role::Host(hosting) = &session.role else {
+            return;
+        };
+        let Some(address) = hosting.outside.front_door() else {
+            return;
+        };
+        session.tasks.spawn(async move {
+            let attempt = async {
+                let endpoint = net::endpoint(net::bind(0)?, &identity, false)?;
+                let to = net::dial_address(&endpoint, address);
+                let connection = endpoint.connect(to, "mumopolis")?.await?;
+                let ours = net::peer_device(&connection)? == me;
+                connection.close(0u8.into(), b"test");
+                anyhow::Ok(ours)
+            };
+            let passed = matches!(timeout(Duration::from_secs(4), attempt).await, Ok(Ok(true)));
+            inbox.send(Message::SelfTest(passed)).await;
+        });
+    }
+
+    /// Try again without restarting the app.
+    async fn retry(&mut self) -> anyhow::Result<()> {
+        let session = self.session.as_mut().context("open a group first")?;
+        match &mut session.role {
+            Role::Member(joined) => {
+                if joined.host.is_none() {
+                    if let Some(dialing) = joined.dialing.take() {
+                        dialing.abort();
+                    }
+                    self.reconnect(Duration::ZERO);
+                }
+            }
+            Role::Host(hosting) => {
+                if !self.options.local_only {
+                    let port = hosting.outside.port;
+                    let old = std::mem::replace(&mut hosting.outside, Outside::local_only(port));
+                    old.close().await;
+                    hosting.outside = Outside::look(port, &self.options.ip_service, None).await;
+                    hosting.addresses = hosting.outside.addresses(&self.options.advertise);
+                    hosting.self_test_passed = false;
+                }
+                self.emit_network();
+                self.test_front_door();
+            }
+        }
+        Ok(())
     }
 
     async fn open(&mut self, group: Group) -> anyhow::Result<()> {
@@ -536,15 +712,17 @@ impl Agent {
                 .context("this PC has no voice server program")?;
             let dir = self.store.group_dir(&group.id);
             let server = Server::start(&program, &dir, &group.server_password).await?;
-            let (endpoint, addresses, mapping) = self.listen().await?;
+            let (endpoint, outside) = self.listen().await?;
             tasks.spawn(accept(endpoint.clone(), self.identity.device_cert(), inbox));
             upstream.send_replace(Upstream::Server(server.address));
             let hosting = Box::new(Hosting {
                 server,
-                addresses,
+                addresses: outside.addresses(&self.options.advertise),
                 peers: HashMap::new(),
                 next_peer: 0,
-                mapping,
+                outside,
+                self_test_passed: false,
+                friend_reached: false,
             });
             (Role::Host(hosting), endpoint)
         } else {
@@ -563,12 +741,11 @@ impl Agent {
         let session = self.session.as_ref().context("just opened")?;
         match &session.role {
             Role::Host(hosting) => {
-                self.emit(Event::Network {
-                    port: session.endpoint.local_addr()?.port(),
-                    router_opened: hosting.mapping.is_some(),
-                });
+                let certificate = hosting.server.certificate;
                 self.emit_group();
-                self.emit_voice(&hosting.server.certificate)?;
+                self.emit_voice(&certificate)?;
+                self.emit_network();
+                self.test_front_door();
             }
             Role::Member(_) => self.reconnect(Duration::ZERO),
         }
@@ -701,7 +878,11 @@ impl Agent {
             .find(|(_, p)| p.pending.is_some() && p.device.device == device)
             .map(|(n, _)| *n);
         if let Some(peer) = found.and_then(|n| hosting.peers.remove(&n)) {
-            dismiss(&mut session.tasks, peer, &ToMember::Refused);
+            dismiss(
+                &mut session.tasks,
+                peer,
+                &ToMember::Refused(Refusal::NotAccepted),
+            );
         }
         session.group.invites.retain(|i| i.used_by != Some(device));
         self.store.save_group(&session.group)?;
@@ -849,7 +1030,7 @@ impl Agent {
         }
     }
 
-    fn message(&mut self, message: Message) -> anyhow::Result<()> {
+    async fn message(&mut self, message: Message) -> anyhow::Result<()> {
         match message {
             Message::Arrived {
                 connection,
@@ -876,6 +1057,27 @@ impl Agent {
                 recv,
             } => self.linked(connection, send, recv),
             Message::FromHost(message) => self.host_says(message),
+            Message::DialFailed {
+                round,
+                someone_else_answered,
+            } => {
+                let session = self.session.as_ref().context("no group is open")?;
+                let reason =
+                    unreachable_reason(&session.group.host_addresses, round, someone_else_answered);
+                self.emit(Event::Offline { reason });
+                Ok(())
+            }
+            Message::SelfTest(passed) => {
+                if let Some(Session {
+                    role: Role::Host(hosting),
+                    ..
+                }) = &mut self.session
+                {
+                    hosting.self_test_passed = passed;
+                }
+                self.emit_network();
+                Ok(())
+            }
             Message::HostGone => {
                 self.host_lost("lost the connection to the host");
                 Ok(())
@@ -904,6 +1106,7 @@ impl Agent {
         let member = state
             .person_of(&device.device)
             .is_some_and(|(person, _)| *person == device.person);
+        let mut refusal = Refusal::NotAccepted;
         let request = join.filter(|_| !member).and_then(|join| {
             check_name(&join.name).ok()?;
             let binding = net::binding(&connection).ok()?;
@@ -913,11 +1116,34 @@ impl Agent {
                     && i.expires > time
                     && i.used_by.is_none_or(|d| d == device.device)
             })?;
-            invite::check_proof(&issued.secret, &binding, &join.proof).then(|| {
-                issued.used_by = Some(device.device);
-                join.name
-            })
+            if !invite::check_proof(&issued.secret, &binding, &join.proof) {
+                return None;
+            }
+            // Say so now, and leave the invite unused for another try.
+            let wanted = join.name.to_lowercase();
+            if state
+                .members
+                .values()
+                .any(|m| m.name.to_lowercase() == wanted)
+            {
+                refusal = Refusal::NameTaken;
+                return None;
+            }
+            if state.members.len() >= mumo_core::membership::MAX_MEMBERS {
+                refusal = Refusal::Full;
+                return None;
+            }
+            issued.used_by = Some(device.device);
+            Some(join.name)
         });
+
+        if member || request.is_some() {
+            if let std::net::IpAddr::V4(from) = connection.remote_address().ip().to_canonical() {
+                if !is_private(from) && Some(from) != hosting.outside.public {
+                    hosting.friend_reached = true;
+                }
+            }
+        }
 
         // A device has one connection; a newer one replaces the older.
         hosting.peers.retain(|_, p| {
@@ -962,9 +1188,15 @@ impl Agent {
             hosting.peers.insert(number, peer);
             self.store.save_group(&session.group)?;
         } else {
-            dismiss(&mut session.tasks, peer, &ToMember::Refused);
+            // Someone removed while away learns it from the signed log, up to
+            // their removal and no further.
+            if let Some(proof) = log.removal_of(&peer.device.device) {
+                peer.send(&ToMember::Ops(proof));
+            }
+            dismiss(&mut session.tasks, peer, &ToMember::Refused(refusal));
         }
         self.tell_admins();
+        self.emit_network();
         Ok(())
     }
 
@@ -1032,9 +1264,12 @@ impl Agent {
             me: self.identity.device_cert(),
             join: group.joining.map(|s| (group.my_name.clone(), s)),
         };
-        session
+        let dialing = session
             .tasks
             .spawn(dial(session.endpoint.clone(), target, inbox, delay));
+        if let Role::Member(joined) = &mut session.role {
+            joined.dialing = Some(dialing);
+        }
         self.emit(Event::Connecting {});
     }
 
@@ -1098,7 +1333,7 @@ impl Agent {
                     invite::comparison_code(&session.group.id, &me, &self.identity.device_id());
                 self.emit(Event::Waiting { code });
             }
-            ToMember::Refused => {
+            ToMember::Refused(refusal) => {
                 let group = session.group.id;
                 let joining = session.group.joining.is_some();
                 session.tasks.abort_all();
@@ -1107,9 +1342,22 @@ impl Agent {
                 if joining {
                     self.store.delete_group(&group)?;
                 }
+                let reason = match refusal {
+                    Refusal::NotAccepted => "the invite was not accepted; ask for a new one",
+                    Refusal::NameTaken => {
+                        "someone in the group already has your name; add the group again with \
+                         another name"
+                    }
+                    Refusal::Full => "the group is full",
+                };
                 self.emit(Event::Offline {
-                    reason: "the invite was not accepted; ask for a new one".to_owned(),
+                    reason: reason.to_owned(),
                 });
+                if joining {
+                    self.session = None;
+                    self.sessions += 1;
+                    self.emit_groups();
+                }
             }
             ToMember::Welcome {
                 ops,
@@ -1169,6 +1417,7 @@ impl Agent {
         session.endpoint.close(0u8.into(), b"goodbye");
         self.store.delete_group(&session.group.id)?;
         self.emit(Event::Removed {});
+        self.emit_groups();
         Ok(())
     }
 }

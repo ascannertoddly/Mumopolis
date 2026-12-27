@@ -83,6 +83,8 @@ jobs:
           rustup show
           export MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server.exe"
           cargo test --locked --release -p mumo-core -p mumo-windows -p mumo-agent
+          # CON-4 against the real address service.
+          cargo test --locked --release -p mumo-agent --lib -- --ignored
           cargo build --locked --release -p mumo-agent
 
       - name: Build the installer

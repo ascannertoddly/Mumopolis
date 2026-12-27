@@ -29,6 +29,9 @@ struct Args {
         "stun.cloudflare.com:3478".to_owned(),
     ])]
     stun: Vec<String>,
+    /// The web service that reports this PC's outside address.
+    #[arg(long, default_value = "https://api.ipify.org")]
+    ip_service: String,
     /// An extra address to put in invites.
     #[arg(long)]
     advertise: Vec<SocketAddr>,
@@ -67,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
         server: args.server,
         local_only: args.local_only,
         stun_servers: args.stun,
+        ip_service: args.ip_service,
         advertise: args.advertise,
     };
     let (events, mut outgoing) = mpsc::unbounded_channel();

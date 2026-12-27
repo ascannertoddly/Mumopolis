@@ -10,16 +10,40 @@ pub const MAX_LINE: usize = 64 * 1024;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    CreateGroup { group_name: String, my_name: String },
-    Join { link: String, my_name: String },
-    Open { group: String },
+    CreateGroup {
+        group_name: String,
+        my_name: String,
+    },
+    Join {
+        link: String,
+        my_name: String,
+    },
+    Open {
+        group: String,
+    },
     Invite {},
-    Approve { device: String },
-    Refuse { device: String },
-    Remove { person: String },
-    SetAdmin { person: String, admin: bool },
-    Chat { channel: u32, text: String },
-    Leave { group: String },
+    Approve {
+        device: String,
+    },
+    Refuse {
+        device: String,
+    },
+    Remove {
+        person: String,
+    },
+    SetAdmin {
+        person: String,
+        admin: bool,
+    },
+    Chat {
+        channel: u32,
+        text: String,
+    },
+    Leave {
+        group: String,
+    },
+    /// Try the host again now, or look at the router again.
+    Retry {},
     Quit {},
 }
 
@@ -43,6 +67,26 @@ pub struct PendingInfo {
     pub device: String,
     pub name: String,
     pub code: String,
+}
+
+/// How friends outside the home can reach a host.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Network {
+    /// The UDP port friends connect to.
+    pub port: u16,
+    /// This PC's home network address, empty if unknown.
+    pub local_address: String,
+    /// The address the internet sees, empty if unknown.
+    pub public_address: String,
+    /// "opened", "closed", "not_needed" or "off".
+    pub router: String,
+    /// Why the router is closed.
+    pub problem: String,
+    pub second_router: bool,
+    /// We reached ourselves at the outside address.
+    pub self_test_passed: bool,
+    /// Someone connected from outside the home.
+    pub friend_reached: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -70,11 +114,12 @@ pub enum Event {
         link: String,
         expires: u64,
     },
-    /// Sent when we start hosting: the UDP port, and whether the router
-    /// agreed to forward it.
-    Network {
-        port: u16,
-        router_opened: bool,
+    /// Sent while hosting, whenever what we know changes.
+    Network(Network),
+    /// The list of groups changed. `open` is the one in use, if any.
+    Groups {
+        groups: Vec<GroupSummary>,
+        open: Option<String>,
     },
     /// Read this code to the admin who is approving you (INV-2).
     Waiting {

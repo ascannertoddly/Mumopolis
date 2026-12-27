@@ -25,7 +25,7 @@ class Panel : public QDockWidget {
 public:
 	Panel(Controller *controller, QWidget *parent);
 
-	void setGroups(const QJsonArray &groups);
+	void setGroups(const QJsonArray &groups, const QString &open);
 	void setGroup(const QJsonObject &group);
 	void clearGroup();
 	void setStatus(const QString &text);
@@ -39,9 +39,11 @@ private:
 	void memberMenu(const QPoint &where);
 	void answer(const char *command);
 	void sendChat();
+	void removeGroup();
 
 	Controller *m_controller;
 	QComboBox *m_groups;
+	QPushButton *m_remove;
 	QLabel *m_status;
 	QListWidget *m_members;
 	QWidget *m_requests;

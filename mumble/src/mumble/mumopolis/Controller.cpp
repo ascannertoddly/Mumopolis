@@ -27,6 +27,45 @@ namespace {
 	unsigned short pinnedPort = 0;
 	QByteArray pinnedDigest;
 
+	/// What a host should know about friends reaching them (VOI-3, CON-5).
+	QString describeNetwork(const QJsonObject &network) {
+		const QString router  = network.value(QLatin1String("router")).toString();
+		const QString local   = network.value(QLatin1String("local_address")).toString();
+		const QString outside = network.value(QLatin1String("public_address")).toString();
+		const QString port    = QString::number(network.value(QLatin1String("port")).toInt());
+
+		if (network.value(QLatin1String("friend_reached")).toBool()) {
+			return Controller::tr("You are hosting. A friend has connected from outside your home, so it works.");
+		}
+		if (network.value(QLatin1String("self_test_passed")).toBool()) {
+			return Controller::tr("You are hosting. A test through your internet address reached this PC.");
+		}
+		if (router == QLatin1String("off")) {
+			return Controller::tr("You are hosting for your home network only.");
+		}
+		if (outside.isEmpty()) {
+			return Controller::tr("You are hosting, but your internet address could not be found. Check your "
+								  "connection, then choose Check again.");
+		}
+		const QString byHand = local.isEmpty()
+								   ? Controller::tr("forward UDP port %1 to this PC in your router").arg(port)
+								   : Controller::tr("forward UDP port %1 to %2 in your router").arg(port, local);
+		QString text         = Controller::tr("You are hosting. Internet address %1, UDP port %2.").arg(outside, port);
+		text += QLatin1Char(' ');
+		if (network.value(QLatin1String("second_router")).toBool()) {
+			text += Controller::tr("Your router is itself behind another router, or your internet provider shares "
+								   "addresses. Friends may not be able to reach you unless the other router "
+								   "forwards the port too.");
+		} else if (router == QLatin1String("opened")) {
+			text += Controller::tr("Your router opened the port.");
+		} else if (router == QLatin1String("closed")) {
+			text += Controller::tr("The port was not opened automatically: %1. To do it by hand, %2. This message "
+								   "cannot see a rule you made yourself, so invite a friend to try it.")
+						.arg(network.value(QLatin1String("problem")).toString(), byHand);
+		}
+		return text;
+	}
+
 	QString program(const char *variable, const char *name) {
 		const QString chosen = qEnvironmentVariable(variable);
 		if (!chosen.isEmpty()) {
@@ -142,7 +181,7 @@ void Controller::handle(const QJsonObject &event) {
 	const QString kind = event.value(QLatin1String("event")).toString();
 	if (kind == QLatin1String("ready")) {
 		const QJsonArray groups = event.value(QLatin1String("groups")).toArray();
-		m_panel->setGroups(groups);
+		m_panel->setGroups(groups, QString());
 		if (!m_pendingInvite.isEmpty() || groups.isEmpty()) {
 			const QString invite = m_pendingInvite;
 			m_pendingInvite.clear();
@@ -158,6 +197,12 @@ void Controller::handle(const QJsonObject &event) {
 			wanted = groups.first().toObject().value(QLatin1String("group")).toString();
 		}
 		send({ { QLatin1String("cmd"), QLatin1String("open") }, { QLatin1String("group"), wanted } });
+	} else if (kind == QLatin1String("groups")) {
+		const QString open = event.value(QLatin1String("open")).toString();
+		m_panel->setGroups(event.value(QLatin1String("groups")).toArray(), open);
+		if (open.isEmpty()) {
+			m_window->on_qaServerDisconnect_triggered();
+		}
 	} else if (kind == QLatin1String("group")) {
 		QSettings().setValue(QLatin1String("mumopolis/lastGroup"), event.value(QLatin1String("group")).toString());
 		const QString me = event.value(QLatin1String("me")).toString();
@@ -172,11 +217,7 @@ void Controller::handle(const QJsonObject &event) {
 	} else if (kind == QLatin1String("invite")) {
 		m_panel->showInvite(event.value(QLatin1String("link")).toString());
 	} else if (kind == QLatin1String("network")) {
-		m_panel->setStatus(
-			event.value(QLatin1String("router_opened")).toBool()
-				? tr("You are hosting. Your router opened a port for friends.")
-				: tr("You are hosting. Your router did not open a port by itself, so friends outside your home may "
-					 "not be able to reach you."));
+		m_panel->setStatus(describeNetwork(event));
 	} else if (kind == QLatin1String("waiting")) {
 		m_panel->setStatus(tr("Waiting for an admin to let you in. Tell them this code: %1")
 							   .arg(event.value(QLatin1String("code")).toString()));

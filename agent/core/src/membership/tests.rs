@@ -145,6 +145,23 @@ fn inv4_concurrent_changes_ask_for_a_new_key() {
 }
 
 #[test]
+fn inv4_a_removed_member_can_be_shown_the_removal_and_nothing_later() {
+    let (mut log, [ann, _, _, dan]) = group();
+    let mut theirs = copy(&log);
+    let device = dan.id.device_id();
+    assert!(log.removal_of(&device).is_none());
+    log.remove(&ann.id, dan.p()).unwrap();
+    let proof = log.removal_of(&device).unwrap();
+    let later = Person::new();
+    log.admit(&ann.id, "Eve", later.id.device_cert()).unwrap();
+    assert_eq!(log.removal_of(&device).unwrap(), proof);
+    theirs.merge(proof).unwrap();
+    assert!(!theirs.state().members.contains_key(&dan.p()));
+    assert!(!theirs.state().members.contains_key(&later.p()));
+    assert!(log.removal_of(&later.id.device_id()).is_none());
+}
+
+#[test]
 fn grp4_no_more_than_25_members() {
     let ann = Person::new();
     let (mut log, _) = Log::create(&ann.id, "Big", "Ann").unwrap();

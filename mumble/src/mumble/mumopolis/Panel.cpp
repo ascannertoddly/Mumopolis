@@ -23,6 +23,8 @@
 namespace Mumopolis {
 
 namespace {
+	constexpr int HostingRole = Qt::UserRole + 1;
+
 	unsigned int myChannel() {
 		const ClientUser *self = ClientUser::get(Global::get().uiSession);
 		return self && self->cChannel ? self->cChannel->iId : 0;
@@ -41,9 +43,10 @@ namespace {
 } // namespace
 
 Panel::Panel(Controller *controller, QWidget *parent)
-	: QDockWidget(tr("Mumopolis"), parent), m_controller(controller), m_groups(new QComboBox), m_status(new QLabel),
-	  m_members(new QListWidget), m_requests(new QWidget), m_pending(new QListWidget),
-	  m_invite(new QPushButton(tr("Invite a friend"))), m_chat(new QPlainTextEdit), m_line(new QLineEdit) {
+	: QDockWidget(tr("Mumopolis"), parent), m_controller(controller), m_groups(new QComboBox),
+	  m_remove(new QPushButton(tr("Remove group"))), m_status(new QLabel), m_members(new QListWidget),
+	  m_requests(new QWidget), m_pending(new QListWidget), m_invite(new QPushButton(tr("Invite a friend"))),
+	  m_chat(new QPlainTextEdit), m_line(new QLineEdit) {
 	setObjectName(QLatin1String("qdwMumopolis"));
 	setFeatures(QDockWidget::DockWidgetMovable);
 
@@ -60,6 +63,14 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	m_status->setTextFormat(Qt::PlainText);
 	m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	layout->addWidget(m_status);
+
+	auto *actions = new QHBoxLayout;
+	auto *again   = new QPushButton(tr("Check again"));
+	again->setToolTip(tr("Look for the host again, or check your router again"));
+	m_remove->setEnabled(false);
+	actions->addWidget(again);
+	actions->addWidget(m_remove);
+	layout->addLayout(actions);
 
 	auto *requests = new QVBoxLayout(m_requests);
 	requests->setContentsMargins(0, 0, 0, 0);
@@ -91,9 +102,13 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	layout->addWidget(m_line);
 	setWidget(body);
 
+	connect(again, &QPushButton::clicked, this,
+			[this]() { m_controller->send({ { QLatin1String("cmd"), QLatin1String("retry") } }); });
+	connect(m_remove, &QPushButton::clicked, this, &Panel::removeGroup);
 	connect(add, &QPushButton::clicked, this, [this]() { m_controller->setUp(QString()); });
 	connect(m_groups, &QComboBox::activated, this, [this](int index) {
 		clearGroup();
+		m_remove->setEnabled(true);
 		m_controller->send({ { QLatin1String("cmd"), QLatin1String("open") },
 							 { QLatin1String("group"), m_groups->itemData(index).toString() } });
 	});
@@ -105,12 +120,37 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	connect(m_line, &QLineEdit::returnPressed, this, &Panel::sendChat);
 }
 
-void Panel::setGroups(const QJsonArray &groups) {
+void Panel::setGroups(const QJsonArray &groups, const QString &open) {
 	m_groups->clear();
 	for (const QJsonValue &value : groups) {
 		const QJsonObject group = value.toObject();
 		m_groups->addItem(field(group, "name").isEmpty() ? tr("Waiting to join") : field(group, "name"),
 						  field(group, "group"));
+		m_groups->setItemData(m_groups->count() - 1, group.value(QLatin1String("hosting")).toBool(), HostingRole);
+	}
+	const int index = m_groups->findData(open);
+	m_groups->setCurrentIndex(index);
+	if (index < 0) {
+		clearGroup();
+	}
+	m_remove->setEnabled(index >= 0);
+	m_groups->setPlaceholderText(groups.isEmpty() ? tr("No groups yet") : tr("Choose a group"));
+}
+
+void Panel::removeGroup() {
+	const int index = m_groups->currentIndex();
+	if (index < 0) {
+		return;
+	}
+	const bool hosting = m_groups->itemData(index, HostingRole).toBool();
+	const QString question =
+		hosting ? tr("Remove \"%1\"? This PC hosts it, so your friends lose the group. This cannot be undone.")
+				: tr("Remove \"%1\" from this PC? You would need a new invite to come back.");
+	const QString group = m_groups->itemData(index).toString();
+	if (ask(this, question.arg(m_groups->itemText(index)))) {
+		clearGroup();
+		setStatus(QString());
+		m_controller->send({ { QLatin1String("cmd"), QLatin1String("leave") }, { QLatin1String("group"), group } });
 	}
 }
 
@@ -122,6 +162,8 @@ void Panel::setGroup(const QJsonObject &group) {
 		index = m_groups->count() - 1;
 	}
 	m_groups->setItemText(index, field(group, "name"));
+	m_groups->setItemData(index, group.value(QLatin1String("hosting")).toBool(), HostingRole);
+	m_remove->setEnabled(true);
 	m_groups->setCurrentIndex(index);
 
 	m_me      = field(group, "me");

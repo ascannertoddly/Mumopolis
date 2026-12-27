@@ -32,6 +32,7 @@ fn start(dir: PathBuf, server: &Path) -> Node {
         server: Some(server.to_owned()),
         local_only: true,
         stun_servers: Vec::new(),
+        ip_service: String::new(),
         advertise: vec!["127.0.0.1:0".parse().unwrap()],
     };
     let (events, received) = mpsc::unbounded_channel();
@@ -333,12 +334,128 @@ async fn m1_invite_approve_talk_chat_remove() {
 
     // Removal ends Bob's access (INV-4).
     let bob_id = members.iter().find(|m| m.0 == "Bob").unwrap().1.clone();
+    let bob_dir = bob.stop().await;
     ann.send(Command::Remove { person: bob_id }).await;
     ann.members(1).await;
+    // Bob was away when it happened, and finds out on coming back.
+    let group = hex::encode(mumo_core::invite::Invite::parse(&link).unwrap().group);
+    let mut bob = start(bob_dir, &server);
+    bob.send(Command::Open { group }).await;
     bob.until("removal", |e| matches!(e, Event::Removed {}).then_some(()))
         .await;
 
     for node in [ann, bob, eve] {
+        node.stop().await;
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The same link with addresses nothing answers on.
+fn unreachable(link: &str) -> String {
+    let mut invite = mumo_core::invite::Invite::parse(link).unwrap();
+    invite.addresses = vec!["127.0.0.1:9".parse().unwrap()];
+    invite.link()
+}
+
+async fn groups(node: &mut Node, count: usize) -> Vec<(String, String)> {
+    node.until("the group list", |e| match e {
+        Event::Groups { groups, .. } if groups.len() == count => {
+            Some(groups.into_iter().map(|g| (g.group, g.name)).collect())
+        }
+        _ => None,
+    })
+    .await
+}
+
+/// What the first Windows test ran into: a join that fails must leave
+/// something that can be seen, retried and removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn m1_a_failed_join_can_be_seen_retried_and_removed() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-retry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    let mut ann = start(root.join("ann"), &server);
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    ann.voice().await;
+    let link = ann.invite().await;
+
+    let mut bob = start(root.join("bob"), &server);
+    let join = |link: &str, name: &str| Command::Join {
+        link: link.into(),
+        my_name: name.into(),
+    };
+    bob.send(join(&unreachable(&link), "Bob")).await;
+    // It is listed although nobody answered, and says why.
+    let listed = groups(&mut bob, 1).await;
+    bob.until("a reason", |e| match e {
+        Event::Offline { reason } => {
+            assert!(reason.contains("did not answer"), "{reason}");
+            Some(())
+        }
+        _ => None,
+    })
+    .await;
+    bob.send(Command::Retry {}).await;
+    bob.until("another attempt", |e| {
+        matches!(e, Event::Connecting {}).then_some(())
+    })
+    .await;
+
+    // It can be removed, and then nothing is listed.
+    bob.send(Command::Leave {
+        group: listed[0].0.clone(),
+    })
+    .await;
+    groups(&mut bob, 0).await;
+
+    // Trying again after a failure just works, with the old entry replaced.
+    bob.send(join(&unreachable(&link), "Bob")).await;
+    groups(&mut bob, 1).await;
+    // A taken name is refused at once, without spending the invite.
+    bob.send(join(&link, "ann")).await;
+    bob.until("a refusal", |e| match e {
+        Event::Offline { reason } if reason.contains("your name") => Some(()),
+        _ => None,
+    })
+    .await;
+    bob.send(join(&link, "Bob")).await;
+    bob.until("waiting", |e| {
+        matches!(e, Event::Waiting { .. }).then_some(())
+    })
+    .await;
+    let request = ann
+        .until("a request", |e| match e {
+            Event::Pending { mut people } if !people.is_empty() => Some(people.remove(0)),
+            _ => None,
+        })
+        .await;
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    bob.voice().await;
+
+    // A member who pastes a newer invite reconnects instead of being stopped.
+    let newer = ann.invite().await;
+    bob.send(join(&newer, "Bob")).await;
+    let members = bob.members(2).await;
+    bob.voice().await;
+    let bob_id = members.iter().find(|m| m.0 == "Bob").unwrap().1.clone();
+
+    // Removed while connected (INV-4).
+    ann.send(Command::Remove { person: bob_id }).await;
+    bob.until("removal", |e| matches!(e, Event::Removed {}).then_some(()))
+        .await;
+
+    for node in [ann, bob] {
         node.stop().await;
     }
     let _ = std::fs::remove_dir_all(&root);

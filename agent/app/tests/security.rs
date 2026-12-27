@@ -28,6 +28,7 @@ fn host(dir: &Path, server: &Path) -> (mpsc::Sender<Command>, mpsc::UnboundedRec
         server: Some(server.to_owned()),
         local_only: true,
         stun_servers: Vec::new(),
+        ip_service: String::new(),
         advertise: vec!["127.0.0.1:0".parse().unwrap()],
     };
     let (events, received) = mpsc::unbounded_channel();
@@ -119,7 +120,7 @@ async fn sec1_to_sec4_strangers_get_nothing() {
 
     // No invite at all.
     let (connection, answer) = knock(&invite, |_| None).await;
-    assert!(matches!(answer, Some(ToMember::Refused)));
+    assert!(matches!(answer, Some(ToMember::Refused(_))));
     assert_shut_out(connection).await;
 
     // A guessed secret, and a real proof replayed from another connection.
@@ -132,7 +133,7 @@ async fn sec1_to_sec4_strangers_get_nothing() {
         })
     })
     .await;
-    assert!(matches!(answer, Some(ToMember::Refused)));
+    assert!(matches!(answer, Some(ToMember::Refused(_))));
     assert_shut_out(connection).await;
     let (connection, answer) = knock(&invite, |_| {
         Some(JoinRequest {
@@ -142,7 +143,7 @@ async fn sec1_to_sec4_strangers_get_nothing() {
         })
     })
     .await;
-    assert!(matches!(answer, Some(ToMember::Refused)));
+    assert!(matches!(answer, Some(ToMember::Refused(_))));
     assert_shut_out(connection).await;
 
     // SEC-4: someone waiting for approval still cannot reach the server, and a
