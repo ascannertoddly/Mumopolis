@@ -55,6 +55,10 @@ jobs:
       - name: Upstream tests
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/mumble --output-on-failure
 
+      # Crashes here are how the Settings window failed with no audio system.
+      - name: Open every dialog
+        run: MUMOPOLIS_CHECK_DIALOGS=1 QT_QPA_PLATFORM=offscreen timeout 120 build/mumble/mumble -m
+
       - name: Agent tests with the real voice server
         working-directory: agent
         run: |

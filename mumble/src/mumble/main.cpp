@@ -66,6 +66,7 @@
 #include <QtWidgets/QTextBrowser>
 
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <map>
@@ -851,6 +852,12 @@ int main(int argc, char **argv) {
 	Global::get().l->log(Log::Information, MainWindow::tr("Welcome to Mumble."));
 
 	Audio::start();
+
+	// MUMOPOLIS: the installed program checks its own windows in CI.
+	if (qEnvironmentVariableIsSet("MUMOPOLIS_CHECK_DIALOGS")) {
+		Mumopolis::openEveryDialog(Global::get().mw);
+		std::_Exit(0);
+	}
 
 	a.setQuitOnLastWindowClosed(false);
 

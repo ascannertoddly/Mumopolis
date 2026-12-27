@@ -110,6 +110,17 @@ jobs:
             if ($run.ExitCode -ne 0) { throw "$f failed: $($run.ExitCode)" }
           }
           if (-not (Get-NetFirewallRule -DisplayName "Mumopolis")) { throw "no firewall rule" }
+          # The installed client opens Settings, the audio wizard and About.
+          $env:MUMOPOLIS_CHECK_DIALOGS = "1"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            # Again under the debugger, to show where it crashed.
+            $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+            & $cdb -g -G -y "$env:GITHUB_WORKSPACE\build\mumble" -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the client: $($run.ExitCode)"
+          }
+          Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path "$dir\mumble.exe") { throw "files left behind" }

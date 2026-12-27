@@ -4,6 +4,9 @@
 #include "Panel.h"
 #include "SetupDialog.h"
 
+#include "About.h"
+#include "AudioWizard.h"
+#include "ConfigDialog.h"
 #include "MainWindow.h"
 #include "ServerHandler.h"
 #include "Global.h"
@@ -18,6 +21,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
+#include <QtWidgets/QListWidget>
 
 namespace Mumopolis {
 
@@ -94,6 +98,33 @@ namespace {
 		return allowed.replace(refused, QLatin1String("_"));
 	}
 } // namespace
+
+void openEveryDialog(MainWindow *window) {
+	const auto shown = [](const char *name) {
+		QCoreApplication::processEvents();
+		qWarning("Mumopolis dialog check: %s opened", name);
+	};
+	{
+		ConfigDialog settings(window);
+		settings.show();
+		shown("Settings");
+		auto *pages = settings.findChild< QListWidget * >(QLatin1String("qlwIcons"));
+		for (int i = 0; pages && i < pages->count(); ++i) {
+			pages->setCurrentRow(i);
+			shown(qUtf8Printable(pages->item(i)->text()));
+		}
+		settings.accept();
+	}
+	{
+		AudioWizard wizard(window);
+		wizard.show();
+		shown("Audio wizard");
+		wizard.reject();
+	}
+	AboutDialog about(window);
+	about.show();
+	shown("About");
+}
 
 bool enabled() {
 	return QFileInfo::exists(program("MUMOPOLIS_AGENT", "mumo-agent"));

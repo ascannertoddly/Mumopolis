@@ -16,6 +16,8 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/main.cpp` | Start the agent instead of the server list; no certificate wizard; accept `mumopolis://` | ARC-1, INV-1, VOI-6 |
 | `src/mumble/MainWindow.cpp`, `.h` | Connect to the agent's port; hide the text box; window name | ARC-4, SEC-7, VOI-7 |
 | `src/mumble/ServerHandler.cpp` | Require the server certificate the agent names; send no text messages | ARC-4, SEC-7 |
+| `src/mumble/AudioConfigDialog.cpp` | No crash in Settings when there is no audio system | VOI-3 |
+| `src/mumble/main.cpp` | `MUMOPOLIS_CHECK_DIALOGS` opens every dialog and exits, for CI | QA |
 
 `src/mumble/mumopolis/` is new code of ours. Without the agent program beside
 it, the client behaves as Mumble does.

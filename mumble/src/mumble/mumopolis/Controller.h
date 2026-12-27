@@ -27,6 +27,10 @@ bool isAgentAddress(const QString &host, unsigned short port);
 /// connection's thread.
 bool certificateMatches(const QByteArray &der);
 
+/// For CI: open the Settings, audio wizard and About windows, and go through
+/// every Settings page. A crash is the failure.
+void openEveryDialog(MainWindow *window);
+
 class Controller : public QObject {
 	Q_OBJECT
 	Q_DISABLE_COPY(Controller)
