@@ -44,6 +44,13 @@ pub enum Command {
     },
     /// Try the host again now, or look at the router again.
     Retry {},
+    /// Turn the Cloudflare tunnel of the hosted group on or off. `install`
+    /// says the person agreed to have Cloudflare's program installed (CON-9).
+    Tunnel {
+        on: bool,
+        #[serde(default)]
+        install: bool,
+    },
     Quit {},
 }
 
@@ -141,6 +148,13 @@ pub enum Event {
         reason: String,
     },
     Removed {},
+    /// The hosted group's Cloudflare tunnel: "off", "missing" (the program is
+    /// not installed), "installing", "starting", "on" or "failed".
+    Tunnel {
+        state: String,
+        /// Why it failed, in plain words.
+        detail: String,
+    },
     Error {
         message: String,
     },

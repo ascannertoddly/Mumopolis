@@ -27,14 +27,22 @@ struct Node {
 }
 
 fn start(dir: PathBuf, server: &Path) -> Node {
+    start_with(dir, server, |_| {})
+}
+
+fn start_with(dir: PathBuf, server: &Path, change: impl FnOnce(&mut Options)) -> Node {
     let store = Store::open(&dir, Box::new(FilePermissions)).unwrap();
-    let options = Options {
+    let mut options = Options {
         server: Some(server.to_owned()),
         local_only: true,
         stun_servers: Vec::new(),
         ip_service: String::new(),
         advertise: vec!["127.0.0.1:0".parse().unwrap()],
+        lookup: None,
+        cloudflared: None,
+        tunnel_loopback: false,
     };
+    change(&mut options);
     let (events, received) = mpsc::unbounded_channel();
     let (commands, incoming) = mpsc::channel(16);
     let agent = Agent::new(store, options, events).unwrap();
@@ -64,7 +72,7 @@ impl Node {
                 }
             }
         };
-        timeout(Duration::from_secs(30), wait)
+        timeout(Duration::from_secs(60), wait)
             .await
             .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
     }
@@ -458,5 +466,144 @@ async fn m1_a_failed_join_can_be_seen_retried_and_removed() {
     for node in [ann, bob] {
         node.stop().await;
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Bob asks with `link`, Ann lets him in, and both hear of it.
+async fn let_in(ann: &mut Node, bob: &mut Node, link: String) -> Voice {
+    bob.send(Command::Join {
+        link,
+        my_name: "Bob".into(),
+    })
+    .await;
+    let request = ann
+        .until("a request", |e| match e {
+            Event::Pending { mut people } if !people.is_empty() => Some(people.remove(0)),
+            _ => None,
+        })
+        .await;
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    bob.voice().await
+}
+
+async fn talk(ann: &mut Node, bob: &mut Node, voice: &Voice, text: &str) {
+    Mumble::login(voice, "Bob").await;
+    ann.send(Command::Chat {
+        channel: 0,
+        text: text.into(),
+    })
+    .await;
+    let wanted = text.to_owned();
+    bob.until("the chat", |e| {
+        matches!(&e, Event::Chat { text, .. } if *text == wanted).then_some(())
+    })
+    .await;
+}
+
+/// CON-9 and ARC-8: an invite with no address that works but the tunnel's.
+/// The tunnel here is its own end on this PC, without Cloudflare between.
+#[tokio::test(flavor = "multi_thread")]
+async fn con9_a_friend_can_join_and_talk_through_the_tunnel_alone() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-tunnel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    let mut ann = start_with(root.join("ann"), &server, |o| {
+        o.local_only = false;
+        o.tunnel_loopback = true;
+    });
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    ann.send(Command::Tunnel {
+        on: true,
+        install: false,
+    })
+    .await;
+    ann.until("the tunnel", |e| {
+        matches!(&e, Event::Tunnel { state, .. } if state == "on").then_some(())
+    })
+    .await;
+
+    let link = ann.invite().await;
+    let mut invite = mumo_core::invite::Invite::parse(&link).unwrap();
+    assert!(invite.tunnel.is_some(), "the invite lacks the tunnel");
+    invite.addresses.clear();
+
+    let mut bob = start(root.join("bob"), &server);
+    let voice = let_in(&mut ann, &mut bob, invite.link()).await;
+    talk(&mut ann, &mut bob, &voice, "through the tunnel").await;
+
+    ann.stop().await;
+    bob.stop().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// CON-11 to CON-13: the host comes back somewhere else, and the member finds
+/// it through the lookup network, here a private one on this PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn con12_a_member_finds_a_host_that_moved() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-moved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let network = mainline::Testnet::builder(5).build().unwrap();
+    let online = |name: &str| {
+        let entry = network.bootstrap.clone();
+        start_with(root.join(name), &server, |o| {
+            o.local_only = false;
+            o.advertise.clear();
+            o.lookup = Some(entry);
+        })
+    };
+
+    let mut ann = online("ann");
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    ann.voice().await;
+    let link = ann.invite().await;
+    let mut bob = online("bob");
+    let_in(&mut ann, &mut bob, link).await;
+    let joined = std::fs::read_dir(bob.stop().await.join("groups"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let group = joined.file_name().into_string().unwrap();
+    let dir = ann.stop().await;
+
+    // Every address Bob remembers is now wrong.
+    let old: u16 = std::fs::read_to_string(dir.join("port"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    std::fs::write(dir.join("port"), (old ^ 1).to_string()).unwrap();
+
+    let mut ann = online("ann");
+    ann.send(Command::Open {
+        group: group.clone(),
+    })
+    .await;
+    ann.voice().await;
+    let mut bob = online("bob");
+    bob.send(Command::Open { group }).await;
+    let voice = bob.voice().await;
+    talk(&mut ann, &mut bob, &voice, "found you").await;
+
+    ann.stop().await;
+    bob.stop().await;
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -8,7 +8,7 @@ use tokio::time::timeout;
 
 const COOKIE: [u8; 4] = [0x21, 0x12, 0xa4, 0x42];
 
-fn request(id: &[u8; 12]) -> [u8; 20] {
+pub fn request(id: &[u8; 12]) -> [u8; 20] {
     let mut msg = [0; 20];
     msg[1] = 0x01; // Binding request, no attributes.
     msg[4..8].copy_from_slice(&COOKIE);

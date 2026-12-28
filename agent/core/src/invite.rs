@@ -26,6 +26,24 @@ pub struct Invite {
     /// Unix seconds.
     pub expires: u64,
     pub addresses: Vec<SocketAddr>,
+    /// The host of a tunnel to the inviter's PC (CON-9).
+    pub tunnel: Option<String>,
+}
+
+/// A tunnel is only ever a Cloudflare quick tunnel, so that an invite or a
+/// record cannot send this PC anywhere else (spec 08). An address on this PC
+/// stands in for one in tests.
+pub fn valid_tunnel(host: &str) -> bool {
+    if let Ok(address) = host.parse::<SocketAddr>() {
+        return address.ip().is_loopback();
+    }
+    host.strip_suffix(".trycloudflare.com").is_some_and(|name| {
+        !name.is_empty()
+            && name.len() <= 63
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
 }
 
 impl Invite {
@@ -36,6 +54,7 @@ impl Invite {
             secret: crypto::random(),
             expires: now.saturating_add(LIFETIME_SECS),
             addresses: addresses.into_iter().take(MAX_ADDRESSES).collect(),
+            tunnel: None,
         }
     }
 
@@ -60,6 +79,9 @@ impl Invite {
         let invite: Self = crypto::decode(rest, MAX_LINK)?;
         if invite.addresses.len() > MAX_ADDRESSES {
             return Err(Error::TooLarge);
+        }
+        if invite.tunnel.as_deref().is_some_and(|t| !valid_tunnel(t)) {
+            return Err(Error::Malformed);
         }
         Ok(invite)
     }
@@ -113,6 +135,26 @@ mod tests {
         let link = invite.link();
         assert!(Invite::parse(&format!("  {link}/\n")).unwrap() == invite);
         assert!(Invite::parse("mumble://example").is_err());
+    }
+
+    #[test]
+    fn con9_only_a_cloudflare_quick_tunnel_is_accepted() {
+        assert!(valid_tunnel("big-red-dog.trycloudflare.com"));
+        assert!(valid_tunnel("127.0.0.1:4000"));
+        for bad in [
+            "example.com",
+            "trycloudflare.com",
+            ".trycloudflare.com",
+            "a.b.trycloudflare.com",
+            "evil.com/x.trycloudflare.com",
+            "user@evil.com:1.trycloudflare.com",
+            "10.0.0.1:80",
+        ] {
+            assert!(!valid_tunnel(bad), "{bad}");
+        }
+        let mut invite = Invite::new([1; 32], [2; 32], 0, Vec::new());
+        invite.tunnel = Some("example.com".to_owned());
+        assert!(Invite::parse(&invite.link()).is_err());
     }
 
     #[test]

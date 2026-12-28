@@ -35,6 +35,18 @@ struct Args {
     /// An extra address to put in invites.
     #[arg(long)]
     advertise: Vec<SocketAddr>,
+    /// An entry node of the lookup network, instead of the public ones.
+    #[arg(long)]
+    dht_entry: Vec<String>,
+    /// Do not use the lookup network.
+    #[arg(long)]
+    no_lookup: bool,
+    /// Cloudflare's program, if not in its usual place.
+    #[arg(long)]
+    cloudflared: Option<PathBuf>,
+    /// For tests: a tunnel that is only its own end on this PC.
+    #[arg(long, hide = true)]
+    tunnel_loopback: bool,
 }
 
 fn read_commands(commands: &mpsc::Sender<Command>, events: &mpsc::UnboundedSender<Event>) {
@@ -72,6 +84,9 @@ async fn main() -> anyhow::Result<()> {
         stun_servers: args.stun,
         ip_service: args.ip_service,
         advertise: args.advertise,
+        lookup: (!args.no_lookup).then_some(args.dht_entry),
+        cloudflared: args.cloudflared,
+        tunnel_loopback: args.tunnel_loopback,
     };
     let (events, mut outgoing) = mpsc::unbounded_channel();
     let (commands, incoming) = mpsc::channel(16);

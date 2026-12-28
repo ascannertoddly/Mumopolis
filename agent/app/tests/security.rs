@@ -30,6 +30,9 @@ fn host(dir: &Path, server: &Path) -> (mpsc::Sender<Command>, mpsc::UnboundedRec
         stun_servers: Vec::new(),
         ip_service: String::new(),
         advertise: vec!["127.0.0.1:0".parse().unwrap()],
+        lookup: None,
+        cloudflared: None,
+        tunnel_loopback: false,
     };
     let (events, received) = mpsc::unbounded_channel();
     let (commands, incoming) = mpsc::channel(16);

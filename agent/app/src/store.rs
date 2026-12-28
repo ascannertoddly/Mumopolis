@@ -173,6 +173,39 @@ impl Store {
             .collect()
     }
 
+    /// Whether the person wants a tunnel while hosting this group. These two
+    /// are kept beside the group file, so that older group files still open.
+    pub fn tunnel_wanted(&self, id: &GroupId) -> bool {
+        self.group_dir(id).join("tunnel").is_file()
+    }
+
+    pub fn set_tunnel_wanted(&self, id: &GroupId, wanted: bool) -> anyhow::Result<()> {
+        let path = self.group_dir(id).join("tunnel");
+        if wanted {
+            fs::write(path, "")?;
+        } else if path.is_file() {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
+    /// The last known tunnel of the host of a group we joined.
+    pub fn host_tunnel(&self, id: &GroupId) -> Option<String> {
+        let bytes = self.read(&self.group_dir(id).join("host-tunnel")).ok()?;
+        let name = std::str::from_utf8(&bytes).ok()?;
+        mumo_core::invite::valid_tunnel(name).then(|| name.to_owned())
+    }
+
+    pub fn set_host_tunnel(&self, id: &GroupId, name: Option<&str>) -> anyhow::Result<()> {
+        let path = self.group_dir(id).join("host-tunnel");
+        match name {
+            Some(name) => self.write(&path, name.as_bytes())?,
+            None if path.is_file() => fs::remove_file(path)?,
+            None => {}
+        }
+        Ok(())
+    }
+
     pub fn delete_group(&self, id: &GroupId) -> anyhow::Result<()> {
         Ok(fs::remove_dir_all(self.group_dir(id))?)
     }

@@ -2,39 +2,45 @@
 //! and write frames and report here.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, ensure, Context};
-use mumo_core::identity::{check_name, DeviceCert, DeviceId, Identity, PersonId};
+use mumo_core::identity::{check_name, DeviceCert, DeviceId, Identity};
 use mumo_core::invite::{self, Invite};
 use mumo_core::membership::{GroupId, Log, SignedOp};
+use mumo_core::rendezvous::{self, Record, Slot};
 use mumo_core::wire::{self, JoinRequest, Pending, Refusal, ToHost, ToMember};
 use mumo_core::{chat, crypto};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use serde::de::DeserializeOwned;
+use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch, Semaphore};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 use crate::control::{Command, Event, GroupSummary, MemberInfo, Network, PendingInfo};
 use crate::forward::{self, LocalPort, Upstream};
+use crate::lookup::Lookup;
 use crate::outside::{is_private, Outside, Router};
+use crate::reach::{self, Advert, Means, Target, HANDSHAKE_TIME};
 use crate::server::Server;
 use crate::store::{Group, IssuedInvite, Store};
-use crate::{net, stun};
+use crate::{extip, net, stun, tunnel};
 
 /// SEC-4 limits on peers that have not yet shown who they are.
 const MAX_HANDSHAKES: usize = 8;
-const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 const MAX_PENDING: usize = 10;
 const MAX_INVITES: usize = 50;
 /// Chat messages a member may send in ten seconds.
 const CHAT_BURST: usize = 30;
 const QUEUE: usize = 256;
-const NOT_THE_HOST: &str = "that is not the host";
+/// How many unused invites are watched for a knock, newest first.
+const INVITES_WATCHED: usize = 5;
+/// How often a host checks that its outside address is still the same.
+const ADDRESS_CHECK: Duration = Duration::from_secs(300);
 
 pub struct Options {
     /// Mumble's server program, needed to host.
@@ -47,9 +53,16 @@ pub struct Options {
     pub ip_service: String,
     /// Extra addresses to put in invites.
     pub advertise: Vec<SocketAddr>,
+    /// CON-12: the lookup network's entry nodes, empty for the public ones.
+    /// `None` does without the lookup network.
+    pub lookup: Option<Vec<String>>,
+    /// Cloudflare's program, if not where it is usually found (CON-9).
+    pub cloudflared: Option<PathBuf>,
+    /// For tests: the tunnel's address is its own end on this PC.
+    pub tunnel_loopback: bool,
 }
 
-enum Message {
+pub(crate) enum Message {
     /// A connection to our group server that has said hello.
     Arrived {
         connection: Connection,
@@ -65,7 +78,14 @@ enum Message {
         connection: Connection,
         send: SendStream,
         recv: RecvStream,
+        bridge: Option<JoinSet<()>>,
     },
+    /// The host's record was found on the lookup network.
+    HostRecord(Record),
+    TunnelUp(String),
+    TunnelDown(String),
+    TunnelInstalled(Result<(), String>),
+    PublicAddress(Ipv4Addr),
     FromHost(ToMember),
     HostGone,
     /// A round of trying to reach the host failed.
@@ -79,13 +99,13 @@ enum Message {
 /// Messages carry the number of the session they belong to, so that late ones
 /// from a closed group are ignored.
 #[derive(Clone)]
-struct Inbox {
+pub(crate) struct Inbox {
     session: u64,
     sender: mpsc::Sender<(u64, Message)>,
 }
 
 impl Inbox {
-    async fn send(&self, message: Message) -> bool {
+    pub(crate) async fn send(&self, message: Message) -> bool {
         self.sender.send((self.session, message)).await.is_ok()
     }
 }
@@ -109,6 +129,17 @@ struct Hosting {
     outside: Outside,
     self_test_passed: bool,
     friend_reached: bool,
+    /// What the lookup network is told, and where it is watched.
+    advert: watch::Sender<Option<Advert>>,
+    knocks: watch::Sender<Vec<Slot>>,
+    tunnel: Tunnel,
+}
+
+#[derive(Default)]
+struct Tunnel {
+    task: Option<AbortHandle>,
+    /// Set while friends can use it.
+    name: Option<String>,
 }
 
 #[derive(Default)]
@@ -117,6 +148,8 @@ struct Joined {
     pending: Vec<Pending>,
     /// The task trying to reach the host.
     dialing: Option<AbortHandle>,
+    /// This end of a tunnel, while the connection goes through one.
+    bridge: Option<JoinSet<()>>,
 }
 
 enum Role {
@@ -144,6 +177,7 @@ pub struct Agent {
     received: mpsc::Receiver<(u64, Message)>,
     sessions: u64,
     session: Option<Session>,
+    lookup: Option<Lookup>,
 }
 
 fn now() -> Duration {
@@ -158,7 +192,10 @@ fn id(text: &str) -> anyhow::Result<[u8; 32]> {
     Ok(out)
 }
 
-async fn read_frame<T: DeserializeOwned>(recv: &mut RecvStream, max: usize) -> anyhow::Result<T> {
+pub(crate) async fn read_frame<T: DeserializeOwned>(
+    recv: &mut RecvStream,
+    max: usize,
+) -> anyhow::Result<T> {
     let mut header = [0; 4];
     recv.read_exact(&mut header).await?;
     let len = wire::frame_len(header, max)?;
@@ -265,111 +302,6 @@ async fn greet(incoming: quinn::Incoming, host: DeviceCert, inbox: Inbox) -> any
     Ok(())
 }
 
-/// Who a member expects to find, and what to tell them.
-#[derive(Clone)]
-struct Target {
-    host: PersonId,
-    addresses: Vec<SocketAddr>,
-    me: DeviceCert,
-    /// Set until we have been admitted.
-    join: Option<(String, [u8; 16])>,
-}
-
-/// Try one address: is the host we expect there? Nothing about us is sent yet
-/// but our key, as part of the handshake.
-async fn attempt(
-    endpoint: Endpoint,
-    address: SocketAddr,
-    host: PersonId,
-) -> anyhow::Result<(Connection, SendStream, RecvStream)> {
-    let address = net::dial_address(&endpoint, address);
-    let connection = endpoint.connect(address, "mumopolis")?.await?;
-    let (send, mut recv) = connection.accept_bi().await?;
-    let ToMember::Hello { device } = read_frame(&mut recv, wire::MAX_STRANGER_FRAME).await? else {
-        bail!("no greeting");
-    };
-    device.verify()?;
-    ensure!(
-        device.person == host && device.device == net::peer_device(&connection)?,
-        NOT_THE_HOST
-    );
-    Ok((connection, send, recv))
-}
-
-/// Say who we are, on the one connection we keep. The host has one place per
-/// device, so greeting it on several would have each push out the last.
-async fn introduce(
-    connection: &Connection,
-    send: &mut SendStream,
-    target: &Target,
-) -> anyhow::Result<()> {
-    let join = match &target.join {
-        Some((name, secret)) => Some(JoinRequest {
-            invite: Invite::secret_id(secret),
-            proof: invite::proof(secret, &net::binding(connection)?),
-            name: name.clone(),
-        }),
-        None => None,
-    };
-    let hello = ToHost::Hello {
-        device: target.me.clone(),
-        join,
-    };
-    send.write_all(&wire::frame(&hello)).await?;
-    Ok(())
-}
-
-/// Try every known address at once and keep the first that works. Says so
-/// after each round that fails, and tries again, less often as time goes on.
-async fn dial(endpoint: Endpoint, target: Target, inbox: Inbox, delay: Duration) {
-    sleep(delay).await;
-    let mut wait = Duration::from_secs(2);
-    for round in 1.. {
-        // A router remembers where an unanswered packet went, and our retries
-        // would keep that memory alive past a port forward added since. A new
-        // source port is a new question to it (CON-16). If no socket can be
-        // had, the old one still works.
-        if let Ok(socket) = net::bind(0) {
-            let _ = endpoint.rebind(socket);
-        }
-        let mut attempts = JoinSet::new();
-        for address in &target.addresses {
-            let attempt = attempt(endpoint.clone(), *address, target.host);
-            attempts.spawn(timeout(HANDSHAKE_TIME, attempt));
-        }
-        let mut someone_else_answered = false;
-        while let Some(result) = attempts.join_next().await {
-            match result {
-                Ok(Ok(Ok((connection, mut send, recv)))) => {
-                    if introduce(&connection, &mut send, &target).await.is_err() {
-                        continue;
-                    }
-                    inbox
-                        .send(Message::Linked {
-                            connection,
-                            send,
-                            recv,
-                        })
-                        .await;
-                    return;
-                }
-                Ok(Ok(Err(error))) => {
-                    someone_else_answered |= error.to_string() == NOT_THE_HOST;
-                }
-                _ => {}
-            }
-        }
-        inbox
-            .send(Message::DialFailed {
-                round,
-                someone_else_answered,
-            })
-            .await;
-        sleep(wait).await;
-        wait = (wait * 2).min(Duration::from_secs(30));
-    }
-}
-
 /// Why nothing answered, as far as the addresses tell.
 fn unreachable_reason(addresses: &[SocketAddr], round: u32, someone_else: bool) -> String {
     if someone_else {
@@ -381,7 +313,8 @@ fn unreachable_reason(addresses: &[SocketAddr], round: u32, someone_else: bool) 
         std::net::IpAddr::V6(ip) => !ip.is_loopback(),
     });
     let hint = if outside {
-        "check that the host is running Mumopolis and what it says about the router"
+        "check that the host is running Mumopolis; if it is, the host can turn on a Cloudflare \
+         tunnel"
     } else {
         "the invite only holds home network addresses, so it works from the host's home only; \
          the host should choose Check again and send a new invite"
@@ -397,7 +330,14 @@ impl Agent {
     ) -> anyhow::Result<Self> {
         let identity = Arc::new(store.identity()?);
         let (inbox, received) = mpsc::channel(QUEUE);
+        // CON-1: "Local network only" publishes nothing.
+        let lookup = options
+            .lookup
+            .as_deref()
+            .filter(|_| !options.local_only)
+            .and_then(Lookup::start);
         Ok(Self {
+            lookup,
             store,
             identity,
             options,
@@ -521,6 +461,8 @@ impl Agent {
                         );
                         known.host_addresses = invite.addresses;
                         self.store.save_group(&known)?;
+                        self.store
+                            .set_host_tunnel(&known.id, invite.tunnel.as_deref())?;
                         let opened = self.open(known).await;
                         self.emit_groups();
                         return opened;
@@ -538,6 +480,8 @@ impl Agent {
                     joining: Some(invite.secret),
                 };
                 self.store.save_group(&group)?;
+                self.store
+                    .set_host_tunnel(&group.id, invite.tunnel.as_deref())?;
                 let opened = self.open(group).await;
                 self.emit_groups();
                 opened
@@ -575,12 +519,14 @@ impl Agent {
                 })
             }
             Command::Chat { channel, text } => self.chat(channel, &text),
+            Command::Tunnel { on, install } => self.set_tunnel(on, install),
             Command::Quit {} => Ok(()),
         }
     }
 
-    /// The socket, and how others might reach it.
-    async fn listen(&self) -> anyhow::Result<(Endpoint, Outside)> {
+    /// The socket, how others might reach it, and a second handle on it to
+    /// send from the same port.
+    async fn listen(&self) -> anyhow::Result<(Endpoint, Outside, std::net::UdpSocket)> {
         let port = self.store.port()?;
         let socket = bind_remembered(port).await?;
         let port = socket.local_addr()?.port();
@@ -598,8 +544,10 @@ impl Agent {
             }
             Outside::look(port, &self.options.ip_service, seen).await
         };
-        let endpoint = net::endpoint(socket.into_std()?, &self.identity, true)?;
-        Ok((endpoint, outside))
+        let socket = socket.into_std()?;
+        let spare = socket.try_clone()?;
+        let endpoint = net::endpoint(socket, &self.identity, true)?;
+        Ok((endpoint, outside, spare))
     }
 
     fn emit_network(&self) {
@@ -683,6 +631,8 @@ impl Agent {
                     hosting.addresses = hosting.outside.addresses(&self.options.advertise);
                     hosting.self_test_passed = false;
                 }
+                self.rendezvous();
+                self.tell_addresses();
                 self.emit_network();
                 self.test_front_door();
             }
@@ -712,8 +662,30 @@ impl Agent {
                 .context("this PC has no voice server program")?;
             let dir = self.store.group_dir(&group.id);
             let server = Server::start(&program, &dir, &group.server_password).await?;
-            let (endpoint, outside) = self.listen().await?;
-            tasks.spawn(accept(endpoint.clone(), self.identity.device_cert(), inbox));
+            let (endpoint, outside, spare) = self.listen().await?;
+            tasks.spawn(accept(
+                endpoint.clone(),
+                self.identity.device_cert(),
+                inbox.clone(),
+            ));
+            let (advert, advertised) = watch::channel(None);
+            let (knocks, watched) = watch::channel(Vec::new());
+            let spare = Arc::new(spare);
+            if !self.options.local_only {
+                tasks.spawn(reach::keep_open(
+                    spare.clone(),
+                    self.options.stun_servers.clone(),
+                ));
+                tasks.spawn(watch_address(self.options.ip_service.clone(), inbox));
+            }
+            if let Some(lookup) = &self.lookup {
+                tasks.spawn(reach::publish(
+                    lookup.clone(),
+                    self.identity.clone(),
+                    advertised,
+                ));
+                tasks.spawn(reach::answer_knocks(lookup.clone(), watched, spare));
+            }
             upstream.send_replace(Upstream::Server(server.address));
             let hosting = Box::new(Hosting {
                 server,
@@ -723,6 +695,9 @@ impl Agent {
                 outside,
                 self_test_passed: false,
                 friend_reached: false,
+                advert,
+                knocks,
+                tunnel: Tunnel::default(),
             });
             (Role::Host(hosting), endpoint)
         } else {
@@ -739,6 +714,7 @@ impl Agent {
             tasks,
         });
         let session = self.session.as_ref().context("just opened")?;
+        let session_id = session.group.id;
         match &session.role {
             Role::Host(hosting) => {
                 let certificate = hosting.server.certificate;
@@ -746,6 +722,13 @@ impl Agent {
                 self.emit_voice(&certificate)?;
                 self.emit_network();
                 self.test_front_door();
+                self.rendezvous();
+                let wanted = self.store.tunnel_wanted(&session_id);
+                if wanted && !self.options.local_only {
+                    self.set_tunnel(true, false)?;
+                } else {
+                    self.emit_tunnel("off", "");
+                }
             }
             Role::Member(_) => self.reconnect(Duration::ZERO),
         }
@@ -803,12 +786,13 @@ impl Agent {
             bail!("for now, only the PC that hosts the group can invite");
         };
         let time = now().as_secs();
-        let invite = Invite::new(
+        let mut invite = Invite::new(
             session.group.id,
             self.identity.person_id(),
             time,
             hosting.addresses.clone(),
         );
+        invite.tunnel.clone_from(&hosting.tunnel.name);
         let invites = &mut session.group.invites;
         invites.retain(|i| i.expires > time);
         ensure!(invites.len() < MAX_INVITES, "too many unused invites");
@@ -822,6 +806,7 @@ impl Agent {
             link: invite.link(),
             expires: invite.expires,
         });
+        self.rendezvous();
         Ok(())
     }
 
@@ -991,6 +976,7 @@ impl Agent {
         self.store.save_group(&session.group)?;
         self.emit_group();
         self.tell_admins();
+        self.rendezvous();
         Ok(())
     }
 
@@ -1049,13 +1035,45 @@ impl Agent {
                     hosting.peers.remove(&number);
                 }
                 self.tell_admins();
+                self.rendezvous();
                 Ok(())
             }
             Message::Linked {
                 connection,
                 send,
                 recv,
-            } => self.linked(connection, send, recv),
+                bridge,
+            } => self.linked(connection, send, recv, bridge),
+            Message::HostRecord(record) => self.found_host(record),
+            Message::TunnelUp(name) => {
+                self.tunnel_is(Some(name), "");
+                Ok(())
+            }
+            Message::TunnelDown(problem) => {
+                self.tunnel_is(None, &problem);
+                Ok(())
+            }
+            Message::TunnelInstalled(Ok(())) => {
+                if tunnel::find(self.options.cloudflared.as_deref()).is_none() {
+                    self.emit_tunnel(
+                        "failed",
+                        "installed; restart Mumopolis and turn it on again",
+                    );
+                    return Ok(());
+                }
+                self.set_tunnel(true, false)
+            }
+            Message::TunnelInstalled(Err(problem)) => {
+                self.emit_tunnel("failed", &problem);
+                Ok(())
+            }
+            Message::PublicAddress(address) => match &self.session {
+                Some(Session {
+                    role: Role::Host(hosting),
+                    ..
+                }) if hosting.outside.public != Some(address) => self.retry().await,
+                _ => Ok(()),
+            },
             Message::FromHost(message) => self.host_says(message),
             Message::DialFailed {
                 round,
@@ -1197,6 +1215,7 @@ impl Agent {
         }
         self.tell_admins();
         self.emit_network();
+        self.rendezvous();
         Ok(())
     }
 
@@ -1261,16 +1280,206 @@ impl Agent {
         let target = Target {
             host: group.host_person,
             addresses: group.host_addresses.clone(),
+            tunnel: self.store.host_tunnel(&group.id),
             me: self.identity.device_cert(),
             join: group.joining.map(|s| (group.my_name.clone(), s)),
         };
-        let dialing = session
-            .tasks
-            .spawn(dial(session.endpoint.clone(), target, inbox, delay));
+        let key = session
+            .log
+            .as_ref()
+            .and_then(|log| Some((log.current_key(&self.identity)?, log.state())));
+        let means = Means {
+            lookup: self.lookup.clone(),
+            stun: if self.options.local_only {
+                Vec::new()
+            } else {
+                self.options.stun_servers.clone()
+            },
+            identity: self.identity.clone(),
+            knock: match group.joining {
+                Some(secret) => Some(Slot::invite(&secret)),
+                None => key.as_ref().map(|(key, _)| Slot::members(key)),
+            },
+            host_record: key.and_then(|(key, state)| {
+                let host = state.members.get(&group.host_person)?;
+                let devices = host.devices.iter().map(|d| d.device).collect();
+                Some((Slot::host(&key), devices))
+            }),
+        };
+        let dialing = session.tasks.spawn(reach::dial(
+            session.endpoint.clone(),
+            target,
+            means,
+            inbox,
+            delay,
+        ));
         if let Role::Member(joined) = &mut session.role {
             joined.dialing = Some(dialing);
         }
         self.emit(Event::Connecting {});
+    }
+
+    /// Host: bring what the lookup network is told, and where it is watched for
+    /// knocks, up to date (CON-11).
+    fn rendezvous(&self) {
+        let Some(session) = &self.session else { return };
+        let (Role::Host(hosting), Some(log)) = (&session.role, &session.log) else {
+            return;
+        };
+        let mut knocks = Vec::new();
+        let mut advert = None;
+        if let Some(key) = log.current_key(&self.identity) {
+            let connected = hosting
+                .peers
+                .values()
+                .filter(|p| p.pending.is_none())
+                .count();
+            // Nobody to wait for when everyone is here.
+            if log.state().members.len() > connected + 1 {
+                knocks.push(Slot::members(&key));
+            }
+            let mut addresses = hosting.addresses.clone();
+            addresses.truncate(rendezvous::MAX_ADDRESSES);
+            advert = Some(Advert {
+                slot: Slot::host(&key),
+                record: Record {
+                    addresses,
+                    tunnel: hosting.tunnel.name.clone(),
+                    time: 0,
+                },
+            });
+        }
+        let time = now().as_secs();
+        knocks.extend(
+            session
+                .group
+                .invites
+                .iter()
+                .rev()
+                .filter(|i| i.expires > time)
+                .take(INVITES_WATCHED)
+                .map(|i| Slot::invite(&i.secret)),
+        );
+        hosting.knocks.send_replace(knocks);
+        hosting.advert.send_if_modified(|current| {
+            let same = match (&*current, &advert) {
+                (Some(a), Some(b)) => {
+                    a.slot.signing_seed() == b.slot.signing_seed() && a.record == b.record
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                *current = advert;
+            }
+            !same
+        });
+    }
+
+    /// Host: tell members who are here where to find us next time (CON-12).
+    fn tell_addresses(&self) {
+        let Some(session) = &self.session else { return };
+        let Role::Host(hosting) = &session.role else {
+            return;
+        };
+        for peer in hosting.peers.values().filter(|p| p.pending.is_none()) {
+            peer.send(&ToMember::Addresses {
+                addresses: hosting.addresses.clone(),
+                tunnel: hosting.tunnel.name.clone(),
+            });
+        }
+    }
+
+    fn emit_tunnel(&self, state: &str, detail: &str) {
+        self.emit(Event::Tunnel {
+            state: state.to_owned(),
+            detail: detail.to_owned(),
+        });
+    }
+
+    /// CON-9: the Cloudflare tunnel of the group we host.
+    fn set_tunnel(&mut self, on: bool, install: bool) -> anyhow::Result<()> {
+        let inbox = Inbox {
+            session: self.sessions,
+            sender: self.inbox.clone(),
+        };
+        let session = self.session.as_mut().context("open a group first")?;
+        let Role::Host(hosting) = &mut session.role else {
+            bail!("only the PC that hosts the group can use a tunnel");
+        };
+        if on {
+            ensure!(
+                !self.options.local_only,
+                "turn off \"home network only\" first"
+            );
+        }
+        self.store.set_tunnel_wanted(&session.group.id, on)?;
+        if let Some(task) = hosting.tunnel.task.take() {
+            task.abort();
+        }
+        let was_up = hosting.tunnel.name.take().is_some();
+        if !on {
+            self.emit_tunnel("off", "");
+        } else {
+            let program = if self.options.tunnel_loopback {
+                None
+            } else {
+                let Some(program) = tunnel::find(self.options.cloudflared.as_deref()) else {
+                    if install {
+                        session.tasks.spawn(async move {
+                            let done = tunnel::install().await.map_err(|e| e.to_string());
+                            inbox.send(Message::TunnelInstalled(done)).await;
+                        });
+                        self.emit_tunnel("installing", "");
+                    } else {
+                        self.emit_tunnel("missing", "");
+                    }
+                    return Ok(());
+                };
+                Some(program)
+            };
+            let port = session.endpoint.local_addr()?.port();
+            let dir = self.store.group_dir(&session.group.id);
+            let task = session.tasks.spawn(run_tunnel(program, port, dir, inbox));
+            hosting.tunnel.task = Some(task);
+            self.emit_tunnel("starting", "");
+        }
+        if was_up {
+            self.rendezvous();
+            self.tell_addresses();
+        }
+        Ok(())
+    }
+
+    /// Host: the tunnel came up or went away.
+    fn tunnel_is(&mut self, name: Option<String>, problem: &str) {
+        let Some(Session {
+            role: Role::Host(hosting),
+            ..
+        }) = &mut self.session
+        else {
+            return;
+        };
+        let up = name.is_some();
+        hosting.tunnel.name = name;
+        self.rendezvous();
+        self.tell_addresses();
+        self.emit_tunnel(if up { "on" } else { "failed" }, problem);
+    }
+
+    /// Member: the lookup network says where the host is now.
+    fn found_host(&mut self, record: Record) -> anyhow::Result<()> {
+        let session = self.session.as_mut().context("no group is open")?;
+        if !matches!(session.role, Role::Member(_)) {
+            return Ok(());
+        }
+        let old = std::mem::take(&mut session.group.host_addresses);
+        let mut listed = record.addresses;
+        listed.extend(old);
+        session.group.host_addresses = merged(None, listed);
+        self.store.save_group(&session.group)?;
+        self.store
+            .set_host_tunnel(&session.group.id, usable(record.tunnel.as_deref()))
     }
 
     fn linked(
@@ -1278,6 +1487,7 @@ impl Agent {
         connection: Connection,
         send: SendStream,
         mut recv: RecvStream,
+        bridge: Option<JoinSet<()>>,
     ) -> anyhow::Result<()> {
         let inbox = Inbox {
             session: self.sessions,
@@ -1288,6 +1498,7 @@ impl Agent {
             return Ok(());
         };
         joined.host = Some((connection, writer(&mut session.tasks, send)));
+        joined.bridge = bridge;
         session.tasks.spawn(async move {
             while let Ok(message) = read_frame(&mut recv, wire::MAX_MEMBER_FRAME).await {
                 if !inbox.send(Message::FromHost(message)).await {
@@ -1364,6 +1575,7 @@ impl Agent {
                 server_password,
                 server_certificate,
                 addresses,
+                tunnel,
             } => {
                 let log = Log::load(session.group.id, ops)?;
                 let state = log.state();
@@ -1375,13 +1587,14 @@ impl Agent {
                 session.group.joining = None;
                 session.group.server_password = server_password;
                 // Keep the address that worked, whatever else the host lists.
-                let mut known = vec![connection.remote_address()];
-                known.extend(addresses.into_iter().take(invite::MAX_ADDRESSES));
-                known.dedup();
-                session.group.host_addresses = known;
+                // One through a tunnel is only this PC's end of it.
+                let worked = joined.bridge.is_none().then(|| connection.remote_address());
+                session.group.host_addresses = merged(worked, addresses);
                 session.log = Some(log);
                 session.upstream.send_replace(Upstream::Host(connection));
                 self.store.save_group(&session.group)?;
+                self.store
+                    .set_host_tunnel(&session.group.id, usable(tunnel.as_deref()))?;
                 self.emit_group();
                 self.emit_voice(&server_certificate)?;
             }
@@ -1406,6 +1619,15 @@ impl Agent {
             ToMember::Chat(envelope) => self.show(&envelope),
             // The log is the proof; this message alone removes nothing.
             ToMember::Removed(_) => {}
+            ToMember::Addresses { addresses, tunnel } => {
+                if session.log.is_some() {
+                    let worked = joined.bridge.is_none().then(|| connection.remote_address());
+                    session.group.host_addresses = merged(worked, addresses);
+                    self.store.save_group(&session.group)?;
+                    self.store
+                        .set_host_tunnel(&session.group.id, usable(tunnel.as_deref()))?;
+                }
+            }
         }
         Ok(())
     }
@@ -1428,6 +1650,68 @@ fn welcome(group: &Group, hosting: &Hosting) -> ToMember {
         server_password: group.server_password.clone(),
         server_certificate: hosting.server.certificate,
         addresses: hosting.addresses.clone(),
+        tunnel: hosting.tunnel.name.clone(),
+    }
+}
+
+/// The host's addresses as we keep them: the one that worked, then the rest.
+fn merged(worked: Option<SocketAddr>, listed: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let mut known = Vec::new();
+    for address in worked.into_iter().chain(listed) {
+        if !known.contains(&address) && known.len() < invite::MAX_ADDRESSES {
+            known.push(address);
+        }
+    }
+    known
+}
+
+fn usable(tunnel: Option<&str>) -> Option<&str> {
+    tunnel.filter(|t| invite::valid_tunnel(t))
+}
+
+/// Say when the outside address may have changed.
+async fn watch_address(service: String, inbox: Inbox) {
+    loop {
+        sleep(ADDRESS_CHECK).await;
+        if let Some(address) = extip::public_ip(&service).await {
+            inbox.send(Message::PublicAddress(address)).await;
+        }
+    }
+}
+
+/// Keep a tunnel to our port running. Without a program, for tests, the
+/// tunnel's address is our own end of it.
+async fn run_tunnel(program: Option<PathBuf>, port: u16, dir: PathBuf, inbox: Inbox) {
+    let listener = TcpListener::bind("127.0.0.1:0").await;
+    let Ok((address, listener)) = listener.and_then(|l| Ok((l.local_addr()?, l))) else {
+        inbox
+            .send(Message::TunnelDown("no local port is free".to_owned()))
+            .await;
+        return;
+    };
+    let mut end = JoinSet::new();
+    end.spawn(tunnel::listen(listener, port));
+    let Some(program) = program else {
+        inbox.send(Message::TunnelUp(address.to_string())).await;
+        let _ = end.join_next().await;
+        return;
+    };
+    let mut wait = Duration::from_secs(5);
+    loop {
+        match tunnel::start(&program, address.port(), &dir).await {
+            Ok(mut running) => {
+                inbox.send(Message::TunnelUp(running.host.clone())).await;
+                let _ = running.child.wait().await;
+                let stopped = "the tunnel stopped; starting it again".to_owned();
+                inbox.send(Message::TunnelDown(stopped)).await;
+                wait = Duration::from_secs(5);
+            }
+            Err(error) => {
+                inbox.send(Message::TunnelDown(error.to_string())).await;
+            }
+        }
+        sleep(wait).await;
+        wait = (wait * 2).min(Duration::from_secs(300));
     }
 }
 

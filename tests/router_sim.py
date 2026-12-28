@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Two real agents on either side of a simulated home router.
 
-Network namespaces make three machines: the host's PC, its router (NAT, with or
-without miniupnpd) and "the internet", where the friend's PC and a stand-in for
-api.ipify.org live. Covers CON-2 step 3, CON-4, CON-15, CON-16 and INV-2.
+Network namespaces make the host's PC, its router (NAT, with or without
+miniupnpd) and "the internet", where stand-ins for api.ipify.org, a STUN server
+and the lookup network live. The friend is either on the internet itself or
+behind a second router. Covers CON-2 steps 3 and 4, CON-4, CON-11 to CON-13,
+CON-15, CON-16 and INV-2.
 
 Needs root, iproute2, nftables and miniupnpd-nftables. Linux only.
-Usage: sudo tests/router_sim.py <mumo-agent> <mumble-server>
+Usage: sudo tests/router_sim.py <mumo-agent> <mumble-server> <lookup_nodes>
+where lookup_nodes is built by `cargo build -p mumo-agent --examples`.
 """
 
 import json
@@ -20,10 +23,16 @@ import threading
 import time
 
 HOST, ROUTER, INET = "mumo-host", "mumo-router", "mumo-inet"
+FRIEND, ROUTER2 = "mumo-friend", "mumo-router2"
 LAN_PC, LAN_ROUTER = "192.168.50.2", "192.168.50.1"
+FRIEND_PC, FRIEND_ROUTER = "192.168.60.2", "192.168.60.1"
 # Public-looking addresses that exist only inside these namespaces.
 WAN_ROUTER, INTERNET = "11.0.0.1", "11.0.0.2"
+WAN_ROUTER2, INTERNET2 = "12.0.0.1", "12.0.0.2"
+WAN_MOVED = "11.0.0.77"
 SERVICE = f"http://{INTERNET}:8080"
+STUN = f"{INTERNET}:3478"
+ENTRY = f"{INTERNET}:6881"
 
 ADDRESS_SERVICE = """
 import http.server
@@ -35,6 +44,31 @@ class Answer(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Answer).serve_forever()
+"""
+
+STUN_SERVICE = """
+import socket, struct
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("%s", 3478))
+while True:
+    data, (ip, port) = s.recvfrom(1500)
+    if len(data) >= 20 and data[:2] == b"\\x00\\x01":
+        hidden = bytes(a ^ b for a, b in zip(socket.inet_aton(ip), data[4:8]))
+        seen = struct.pack("!HHBBH", 0x20, 8, 0, 1, port ^ 0x2112) + hidden
+        s.sendto(struct.pack("!HH", 0x101, len(seen)) + data[4:20] + seen,
+                 (ip, port))
+""" % INTERNET
+
+# A home router that says nothing to strangers. Without this, the simulated one
+# answers them and remembers where their packets went.
+DROP_STRANGERS = """
+table inet shield {
+    chain input {
+        type filter hook input priority 0;
+        iifname "wan0" ct state established,related accept
+        iifname "wan0" drop
+    }
+}
 """
 
 # Completes TLS with the voice server through the agents' tunnel.
@@ -56,16 +90,17 @@ def inside(namespace, *command):
     run("ip", "netns", "exec", namespace, *command)
 
 
-def nft(rules):
+def nft(rules, router=ROUTER):
     subprocess.run(
-        ["ip", "netns", "exec", ROUTER, "nft", "-f", "-"],
+        ["ip", "netns", "exec", router, "nft", "-f", "-"],
         input=rules, text=True, check=True,
     )
 
 
 class Lab:
-    def __init__(self, work, router):
-        """`router` is "upnp", "natpmp" or "none"."""
+    def __init__(self, work, router, friend_at_home=False, drops=True):
+        """`router` is "upnp", "natpmp" or "none". `drops` is whether the
+        routers ignore strangers in silence."""
         self.work = work
         self.processes = []
         self.remove()
@@ -101,8 +136,53 @@ table inet filter {
 """)
         if router != "none":
             self.start_miniupnpd(router)
+        self.friend = INET
+        if friend_at_home:
+            self.second_home()
+            # Two homes are many routers apart. This one counts for several, so
+            # that packets sent only a few hops do not arrive.
+            inside(INET, "iptables", "-t", "mangle", "-A", "PREROUTING",
+                   "-j", "TTL", "--ttl-dec", "3")
+        if drops:
+            nft(DROP_STRANGERS, ROUTER)
+            if friend_at_home:
+                nft(DROP_STRANGERS, ROUTER2)
         self.spawn(INET, sys.executable, "-c", ADDRESS_SERVICE)
-        time.sleep(1)
+        self.spawn(INET, sys.executable, "-c", STUN_SERVICE)
+        self.spawn(INET, LOOKUP, INTERNET, "6881")
+        time.sleep(2)
+
+    def second_home(self):
+        self.friend = FRIEND
+        for namespace in (FRIEND, ROUTER2):
+            run("ip", "netns", "add", namespace)
+            inside(namespace, "ip", "link", "set", "lo", "up")
+        self.cable(FRIEND, "eth0", FRIEND_PC, ROUTER2, "lan0", FRIEND_ROUTER)
+        self.cable(ROUTER2, "wan0", WAN_ROUTER2, INET, "eth1", INTERNET2)
+        inside(FRIEND, "ip", "route", "add", "default", "via", FRIEND_ROUTER)
+        inside(ROUTER2, "ip", "route", "add", "default", "via", INTERNET2)
+        inside(ROUTER, "ip", "route", "add", "default", "via", INTERNET)
+        inside(ROUTER2, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+        inside(INET, "sysctl", "-qw", "net.ipv4.ip_forward=1")
+        nft("""
+table inet filter {
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        ct state established,related accept
+        iifname "lan0" accept
+    }
+    chain postrouting {
+        type nat hook postrouting priority 100;
+        oifname "wan0" masquerade
+    }
+}
+""", ROUTER2)
+
+    def move_host(self):
+        """The internet provider gives the host's home another address."""
+        inside(ROUTER, "ip", "addr", "del", f"{WAN_ROUTER}/24", "dev", "wan0")
+        inside(ROUTER, "ip", "addr", "add", f"{WAN_MOVED}/24", "dev", "wan0")
+        inside(ROUTER, "ip", "route", "replace", "default", "via", INTERNET)
 
     @staticmethod
     def cable(a, a_name, a_ip, b, b_name, b_ip):
@@ -150,7 +230,7 @@ table inet filter {
         for process in self.processes:
             process.wait(timeout=10)
         self.processes = []
-        for namespace in (HOST, ROUTER, INET):
+        for namespace in (HOST, ROUTER, INET, FRIEND, ROUTER2):
             subprocess.run(["ip", "netns", "del", namespace], stderr=subprocess.DEVNULL)
 
 
@@ -158,22 +238,29 @@ class Agent:
     def __init__(self, lab, namespace, name, *arguments):
         self.name = name
         self.seen = []
+        self.latest = {}
         self.events = queue.Queue()
         self.process = subprocess.Popen(
             ["ip", "netns", "exec", namespace, AGENT,
              "--data", os.path.join(lab.work, name), "--ip-service", SERVICE,
-             "--stun", f"{INTERNET}:9", *arguments],
+             "--stun", STUN, "--dht-entry", ENTRY, *arguments],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         threading.Thread(target=self.read, daemon=True).start()
         self.wait("ready")
 
     def read(self):
         for line in self.process.stdout:
-            self.events.put(json.loads(line))
+            event = json.loads(line)
+            self.latest[event["event"]] = event
+            self.events.put(event)
 
     def send(self, cmd, **fields):
         self.process.stdin.write(json.dumps({"cmd": cmd, **fields}) + "\n")
         self.process.stdin.flush()
+
+    def wait_seen(self, kind):
+        """The last event of this kind, which may already have gone by."""
+        return self.latest[kind]
 
     def wait(self, kind, when=lambda event: True, seconds=60):
         end = time.monotonic() + seconds
@@ -197,8 +284,8 @@ class Agent:
                 self.process.kill()
 
 
-def host_a_group(lab):
-    host = Agent(lab, HOST, "host", "--server", SERVER)
+def host_a_group(lab, *arguments):
+    host = Agent(lab, HOST, "host", "--server", SERVER, *arguments)
     host.send("create_group", group_name="Raid night", my_name="Ann")
     network = host.wait("network", lambda e: e["public_address"])
     assert network["public_address"] == WAN_ROUTER, "CON-4: wrong outside address"
@@ -215,12 +302,12 @@ def join(host, friend, link):
     host.send("approve", device=pending["device"])
 
 
-def talk(host, friend):
-    voice = friend.wait("voice")
-    inside(INET, sys.executable, "-c", VOICE_CHECK, voice["address"],
+def talk(host, friend, namespace=INET, text="hello", seconds=60):
+    voice = friend.wait("voice", seconds=seconds)
+    inside(namespace, sys.executable, "-c", VOICE_CHECK, voice["address"],
            str(voice["port"]), voice["server_certificate"])
-    host.send("chat", channel=0, text="hello")
-    friend.wait("chat", lambda e: e["text"] == "hello")
+    host.send("chat", channel=0, text=text)
+    friend.wait("chat", lambda e: e["text"] == text)
 
 
 def router_opens_the_port(lab, friend):
@@ -235,8 +322,9 @@ def router_opens_the_port(lab, friend):
 
 
 def forwarded_by_hand(lab, friend):
-    """No UPnP: joining fails with a reason, then a manual rule fixes it."""
-    host, network, link = host_a_group(lab)
+    """No UPnP and no lookup network: joining fails with a reason, then a manual
+    rule fixes it."""
+    host, network, link = host_a_group(lab, "--no-lookup")
     try:
         assert network["router"] == "closed" and network["problem"], network["router"]
         friend.send("join", link=link, my_name="Bob")
@@ -261,23 +349,71 @@ def forwarded_by_hand(lab, friend):
         host.stop()
 
 
+def punched_between_two_homes(lab, friend):
+    """No router opens anything. The two agents find each other through the
+    lookup network and get through both routers (CON-2 step 4). Then the
+    host's internet address changes and the friend finds it again."""
+    host, network, link = host_a_group(lab)
+    try:
+        assert network["router"] == "closed", network["router"]
+        join(host, friend, link)
+        talk(host, friend, lab.friend)
+        group = host.wait_seen("group")["group"]
+
+        host.stop()
+        lab.move_host()
+        host = Agent(lab, HOST, "host", "--server", SERVER)
+        host.send("open", group=group)
+        moved = host.wait("network", lambda e: e["public_address"])
+        assert moved["public_address"] == WAN_MOVED, "the address did not change"
+        friend.wait("offline", seconds=60)
+        talk(host, friend, lab.friend, "found you", seconds=180)
+    finally:
+        host.stop()
+
+
+def cannot_get_in_without_the_lookup_network(lab, friend):
+    """The control for the case above: the routers really do keep strangers
+    out."""
+    host, _, link = host_a_group(lab, "--no-lookup")
+    try:
+        friend.send("join", link=link, my_name="Bob")
+        friend.wait("offline")
+    finally:
+        host.stop()
+
+
 def main():
-    global AGENT, SERVER
-    AGENT, SERVER = (os.path.abspath(path) for path in sys.argv[1:3])
+    global AGENT, SERVER, LOOKUP
+    AGENT, SERVER, LOOKUP = (os.path.abspath(path) for path in sys.argv[1:4])
+    two_homes = {"friend_at_home": True}
+    remembering = {"friend_at_home": True, "drops": False}
     scenarios = [
-        ("router opens the port by UPnP", "upnp", router_opens_the_port),
-        ("router opens the port by NAT-PMP or PCP", "natpmp", router_opens_the_port),
-        ("port forwarded by hand after a failed join", "none", forwarded_by_hand),
+        ("router opens the port by UPnP", "upnp", {}, router_opens_the_port, ()),
+        ("router opens the port by NAT-PMP or PCP", "natpmp", {},
+         router_opens_the_port, ()),
+        ("port forwarded by hand after a failed join", "none", {},
+         forwarded_by_hand, ("--no-lookup",)),
+        ("two closed routers keep a friend out", "none", two_homes,
+         cannot_get_in_without_the_lookup_network, ("--no-lookup",)),
+        ("hole punched through two routers, host moves", "none", two_homes,
+         punched_between_two_homes, ()),
+        ("the same with routers that remember strangers", "none", remembering,
+         punched_between_two_homes, ()),
     ]
+    only = sys.argv[4:]
     failed = 0
-    for title, router, scenario in scenarios:
+    for title, router, options, scenario, friend_arguments in scenarios:
+        if only and not any(word in title for word in only):
+            continue
         work = tempfile.mkdtemp(prefix="mumo-router-")
         lab = friend = None
         try:
-            lab = Lab(work, router)
-            friend = Agent(lab, INET, "friend")
+            lab = Lab(work, router, **options)
+            friend = Agent(lab, lab.friend, "friend", *friend_arguments)
+            start = time.monotonic()
             scenario(lab, friend)
-            print(f"PASS: {title}", flush=True)
+            print(f"PASS: {title} ({time.monotonic() - start:.0f} s)", flush=True)
         except Exception as error:
             failed += 1
             print(f"FAIL: {title}: {error}", flush=True)

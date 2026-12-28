@@ -68,12 +68,18 @@ pub enum ToMember {
         server_certificate: Hash,
         /// Where to find the host next time.
         addresses: Vec<std::net::SocketAddr>,
+        tunnel: Option<String>,
     },
     Ops(Vec<SignedOp>),
     /// People waiting for approval. Sent to admins only.
     Pending(Vec<Pending>),
     Chat(Envelope),
     Removed(PersonId),
+    /// The host's addresses or tunnel changed (CON-10, CON-12).
+    Addresses {
+        addresses: Vec<std::net::SocketAddr>,
+        tunnel: Option<String>,
+    },
 }
 
 /// A length-prefixed frame.
