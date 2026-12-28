@@ -66,13 +66,14 @@ namespace {
 		text += QLatin1Char(' ');
 		if (network.value(QLatin1String("second_router")).toBool()) {
 			text += Controller::tr("Your router is itself behind another router, or your internet provider shares "
-								   "addresses. Friends may not be able to reach you unless the other router "
-								   "forwards the port too.");
+								   "addresses. Friends can often still connect, so invite one to try. If they "
+								   "cannot, turn on the Cloudflare tunnel below.");
 		} else if (router == QLatin1String("opened")) {
 			text += Controller::tr("Your router opened the port.");
 		} else if (router == QLatin1String("closed")) {
-			text += Controller::tr("The port was not opened automatically: %1. To do it by hand, %2. This message "
-								   "cannot see a rule you made yourself, so invite a friend to try it.")
+			text += Controller::tr("The port was not opened automatically: %1. Friends can often still connect, so "
+								   "invite one to try. If they cannot, turn on the Cloudflare tunnel below, or "
+								   "%2.")
 						.arg(network.value(QLatin1String("problem")).toString(), byHand);
 		}
 		return text;
@@ -310,6 +311,9 @@ void Controller::handle(const QJsonObject &event) {
 		m_panel->showInvite(event.value(QLatin1String("link")).toString());
 	} else if (kind == QLatin1String("network")) {
 		m_panel->setStatus(describeNetwork(event));
+	} else if (kind == QLatin1String("tunnel")) {
+		m_panel->setTunnel(event.value(QLatin1String("state")).toString(),
+						   event.value(QLatin1String("detail")).toString());
 	} else if (kind == QLatin1String("waiting")) {
 		m_panel->setStatus(tr("Waiting for an admin to let you in. Tell them this code: %1")
 							   .arg(event.value(QLatin1String("code")).toString()));

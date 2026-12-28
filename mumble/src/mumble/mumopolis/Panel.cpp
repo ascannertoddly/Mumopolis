@@ -8,6 +8,7 @@
 #include "Global.h"
 
 #include <QtCore/QDateTime>
+#include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QComboBox>
@@ -18,6 +19,8 @@
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
+#include <QtWidgets/QStyle>
 #include <QtWidgets/QVBoxLayout>
 
 namespace Mumopolis {
@@ -44,9 +47,10 @@ namespace {
 
 Panel::Panel(Controller *controller, QWidget *parent)
 	: QDockWidget(tr("Mumopolis"), parent), m_controller(controller), m_groups(new QComboBox),
-	  m_remove(new QPushButton(tr("Remove group"))), m_status(new QLabel), m_members(new QListWidget),
-	  m_requests(new QWidget), m_pending(new QListWidget), m_invite(new QPushButton(tr("Invite a friend"))),
-	  m_chat(new QPlainTextEdit), m_line(new QLineEdit) {
+	  m_remove(new QPushButton(tr("Remove group"))), m_status(new QLabel), m_tunnel(new QWidget),
+	  m_tunnelStatus(new QLabel), m_tunnelButton(new QPushButton), m_members(new QListWidget), m_requests(new QWidget),
+	  m_pending(new QListWidget), m_invite(new QPushButton(tr("Invite a friend"))), m_chat(new QPlainTextEdit),
+	  m_line(new QLineEdit) {
 	setObjectName(QLatin1String("qdwMumopolis"));
 	setFeatures(QDockWidget::DockWidgetMovable);
 
@@ -71,6 +75,18 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	actions->addWidget(again);
 	actions->addWidget(m_remove);
 	layout->addLayout(actions);
+	// Up here, so that a small window does not hide it.
+	m_invite->setEnabled(false);
+	layout->addWidget(m_invite);
+
+	auto *tunnel = new QVBoxLayout(m_tunnel);
+	tunnel->setContentsMargins(0, 0, 0, 0);
+	m_tunnelStatus->setWordWrap(true);
+	m_tunnelStatus->setTextFormat(Qt::PlainText);
+	tunnel->addWidget(m_tunnelStatus);
+	tunnel->addWidget(m_tunnelButton);
+	m_tunnel->hide();
+	layout->addWidget(m_tunnel);
 
 	auto *requests = new QVBoxLayout(m_requests);
 	requests->setContentsMargins(0, 0, 0, 0);
@@ -89,8 +105,6 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	layout->addWidget(new QLabel(tr("Members")));
 	m_members->setContextMenuPolicy(Qt::CustomContextMenu);
 	layout->addWidget(m_members, 1);
-	m_invite->setEnabled(false);
-	layout->addWidget(m_invite);
 
 	layout->addWidget(new QLabel(tr("Chat in your channel (not saved)")));
 	m_chat->setReadOnly(true);
@@ -100,11 +114,23 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	m_line->setPlaceholderText(tr("Type a message and press Enter"));
 	m_line->setEnabled(false);
 	layout->addWidget(m_line);
-	setWidget(body);
+	// The texts above wrap to several lines. A small window scrolls rather than
+	// squashing them.
+	auto *scroll = new QScrollArea;
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	scroll->setMinimumWidth(body->minimumSizeHint().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+	setWidget(scroll);
 
 	connect(again, &QPushButton::clicked, this,
 			[this]() { m_controller->send({ { QLatin1String("cmd"), QLatin1String("retry") } }); });
 	connect(m_remove, &QPushButton::clicked, this, &Panel::removeGroup);
+	connect(m_tunnelButton, &QPushButton::clicked, this, [this]() {
+		m_tunnelWanted = m_tunnelTurnsOn;
+		sendTunnel(m_tunnelTurnsOn, false);
+	});
 	connect(add, &QPushButton::clicked, this, [this]() { m_controller->setUp(QString()); });
 	connect(m_groups, &QComboBox::activated, this, [this](int index) {
 		clearGroup();
@@ -186,6 +212,7 @@ void Panel::setGroup(const QJsonObject &group) {
 		}
 	}
 	m_invite->setEnabled(m_hosting);
+	m_tunnel->setVisible(m_hosting);
 	m_line->setEnabled(true);
 }
 
@@ -193,6 +220,10 @@ void Panel::clearGroup() {
 	m_members->clear();
 	m_pending->clear();
 	m_requests->hide();
+	m_tunnel->hide();
+	m_tunnelState.clear();
+	m_tunnelWanted = false;
+	m_hosting      = false;
 	m_chat->clear();
 	m_invite->setEnabled(false);
 	m_line->setEnabled(false);
@@ -207,6 +238,68 @@ void Panel::setConnected() {
 	if (!m_hosting) {
 		setStatus(tr("Connected to the host."));
 	}
+}
+
+void Panel::setTunnel(const QString &state, const QString &detail) {
+	const bool wasInstalling = m_tunnelState == QLatin1String("installing");
+	m_tunnelState            = state;
+	m_tunnelTurnsOn          = false;
+	QString button           = tr("Turn off tunnel");
+	QString text;
+	if (state == QLatin1String("off")) {
+		m_tunnelTurnsOn = true;
+		text            = tr("If friends cannot reach you, a free Cloudflare tunnel can carry the connection.");
+	} else if (state == QLatin1String("missing")) {
+		m_tunnelTurnsOn = true;
+		text            = tr("Cloudflare's tunnel program is not installed on this PC.");
+	} else if (state == QLatin1String("installing")) {
+		button = tr("Installing…");
+		text   = tr("Installing Cloudflare's tunnel program. This can take a few minutes.");
+	} else if (state == QLatin1String("starting")) {
+		text = tr("Starting the Cloudflare tunnel…");
+	} else if (state == QLatin1String("on")) {
+		text = tr("The Cloudflare tunnel is on. Invites you make now include it.");
+	} else if (wasInstalling) {
+		m_tunnelTurnsOn = true;
+		text            = tr("The tunnel program was not installed: %1.").arg(detail);
+	} else {
+		text = tr("The tunnel is not working: %1. Mumopolis keeps trying.").arg(detail);
+	}
+	if (m_tunnelTurnsOn) {
+		button = tr("Turn on Cloudflare tunnel");
+	}
+	m_tunnelStatus->setText(text);
+	m_tunnelButton->setText(button);
+	m_tunnelButton->setEnabled(state != QLatin1String("installing"));
+
+	if (state == QLatin1String("missing") && m_tunnelWanted) {
+		m_tunnelWanted = false;
+		// Outside the reading of the agent's events, which a dialog would stall.
+		QTimer::singleShot(0, this, &Panel::askToInstallTunnel);
+	}
+}
+
+void Panel::askToInstallTunnel() {
+	QMessageBox box(QMessageBox::Question, QLatin1String("Mumopolis"), QString(), QMessageBox::Cancel, this);
+	box.setTextFormat(Qt::RichText);
+	box.setText(tr("<p>Mumopolis can install Cloudflare's tunnel program (cloudflared) using Windows' own installer "
+				   "(winget). Installing it accepts Cloudflare's license and the installer's terms. Windows may ask "
+				   "for your permission.</p>"
+				   "<p>Your friends' connections then pass through Cloudflare. It cannot read them, but it sees your "
+				   "internet address and theirs.</p>"
+				   "<p><a href=\"https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/"
+				   "downloads/\">Cloudflare's instructions</a></p>"));
+	QPushButton *install = box.addButton(tr("Install it for me"), QMessageBox::AcceptRole);
+	box.exec();
+	if (box.clickedButton() == install && m_hosting) {
+		sendTunnel(true, true);
+	}
+}
+
+void Panel::sendTunnel(bool on, bool install) {
+	m_controller->send({ { QLatin1String("cmd"), QLatin1String("tunnel") },
+						 { QLatin1String("on"), on },
+						 { QLatin1String("install"), install } });
 }
 
 void Panel::setPending(const QJsonArray &people) {

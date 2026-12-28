@@ -31,6 +31,8 @@ public:
 	void setStatus(const QString &text);
 	void setConnected();
 	void setPending(const QJsonArray &people);
+	/// The hosted group's Cloudflare tunnel, as the agent reports it (CON-9).
+	void setTunnel(const QString &state, const QString &detail);
 	void addChat(const QJsonObject &message);
 	void showInvite(const QString &link);
 	void showProblem(const QString &message);
@@ -40,11 +42,16 @@ private:
 	void answer(const char *command);
 	void sendChat();
 	void removeGroup();
+	void askToInstallTunnel();
+	void sendTunnel(bool on, bool install);
 
 	Controller *m_controller;
 	QComboBox *m_groups;
 	QPushButton *m_remove;
 	QLabel *m_status;
+	QWidget *m_tunnel;
+	QLabel *m_tunnelStatus;
+	QPushButton *m_tunnelButton;
 	QListWidget *m_members;
 	QWidget *m_requests;
 	QListWidget *m_pending;
@@ -52,8 +59,14 @@ private:
 	QPlainTextEdit *m_chat;
 	QLineEdit *m_line;
 	QString m_me;
-	bool m_admin   = false;
-	bool m_hosting = false;
+	QString m_tunnelState;
+	/// Whether the tunnel button turns the tunnel on.
+	bool m_tunnelTurnsOn = true;
+	/// Set when the person asked for the tunnel, so that only then are they
+	/// asked to install its program.
+	bool m_tunnelWanted = false;
+	bool m_admin        = false;
+	bool m_hosting      = false;
 };
 
 } // namespace Mumopolis

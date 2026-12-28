@@ -32,8 +32,10 @@ SetupDialog::SetupDialog(const QString &invite, QWidget *parent)
 
 	auto *privacy = new QLabel(
 		tr("Friends in your group can see your internet address. Text chat is private to the group. The friend who "
-		   "hosts could technically listen to voice. To find your address, Mumopolis asks ipify.org, or if that "
-		   "does not answer a public server run by Google or Cloudflare, unless you tick the box above."));
+		   "hosts could technically listen to voice. Unless you tick the box above, Mumopolis asks ipify.org for "
+		   "your address, uses public servers run by Google and Cloudflare to get through routers, and leaves "
+		   "encrypted notes with your address on the public BitTorrent lookup network, so that your group can find "
+		   "you again."));
 	privacy->setWordWrap(true);
 
 	auto *layout = new QVBoxLayout(this);
