@@ -71,9 +71,10 @@ The complete list. Adding one needs a change here.
 | Members' agents | The product | Local only mode limits to the local network |
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
 | api.ipify.org (HTTPS) | Learn outside address | Yes, with Local only |
-| STUN servers | Learn outside address if ipify does not answer | Yes |
-| BitTorrent DHT | Find friends | Yes |
-| Cloudflare | Tunnels | Off by default |
+| STUN servers | Learn outside address if ipify does not answer; hold the router's path open for hole punching | Yes, with Local only |
+| BitTorrent DHT and its public entry nodes | Find friends | Yes, with Local only |
+| Cloudflare (the tunnel service and `*.trycloudflare.com`) | Tunnels | Off by default |
+| Windows' package source (winget) and github.com | Install Cloudflare's program when the person asks | Only on request |
 | github.com | Updates and optional tool downloads | Yes |
 
 No analytics, no telemetry, no automatic crash upload. A "save diagnostics"

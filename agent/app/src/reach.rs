@@ -444,6 +444,10 @@ pub async fn dial(
                             next_try = Instant::now();
                         }
                         target.addresses = unique;
+                        // CON-10: so is a tunnel with a new name.
+                        if record.tunnel != target.tunnel {
+                            tunnel_at = Some(Instant::now());
+                        }
                         target.tunnel.clone_from(&record.tunnel);
                         inbox.send(Message::HostRecord(record)).await;
                     }

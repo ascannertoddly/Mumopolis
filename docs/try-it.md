@@ -20,9 +20,7 @@ Both PCs need the same build. Older builds cannot talk to this one.
 
 1. Enter your name, choose **Start a new group on this PC** and name it.
 2. Read the text under the group name. It says whether your router opened a
-   port. If it did not, it names the UDP port and local address to forward.
-   Make that rule in your router, then choose **Check again**. Some routers
-   cannot confirm it from inside your home, so ask a friend to try anyway.
+   port. You do not have to forward one by hand.
 3. Choose **Invite a friend** and send the copied link to one friend.
 
 ## Friend's PC
@@ -31,13 +29,31 @@ Both PCs need the same build. Older builds cannot talk to this one.
 2. Read the six digits to the host. The host compares them and chooses
    **Let in**.
 
+If your router did not open a port, joining can take up to a minute while the
+two PCs find a way through both routers. Keep both apps open.
+
 Then talk, and type in the Mumopolis panel.
+
+## If your friend cannot get in
+
+On the host, choose **Turn on Cloudflare tunnel**. The first time, it offers to
+install Cloudflare's tunnel program for you. When the panel says the tunnel is
+on, send your friend a **new** invite.
+
+## What to test
+
+- Join with no port forwarded in either router.
+- Join with the tunnel on.
+- After you have joined, restart the host's router or turn the tunnel off and
+  on. Your friend should get back in without a new invite. This can take a few
+  minutes.
 
 ## If something fails
 
 If joining fails, the group stays in the list with the reason and keeps trying.
 **Check again** tries at once. **Remove group** deletes it from this PC, so you
-can paste a new invite.
+can paste a new invite. A router that still cannot be punched through needs the
+tunnel or a forwarded UDP port; the panel names the port and address.
 
 Note what the panel says, what you clicked and roughly when. Do not send invite
 links or the files in `%APPDATA%\Mumble\Mumble\mumopolis`: they hold keys.

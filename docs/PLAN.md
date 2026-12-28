@@ -39,12 +39,15 @@ not start the next one with an open high-severity finding.
 
 - Device identity, group creation, invite link and admin approval (spec 03).
 - Direct connections: local network, IPv6, UPnP/NAT-PMP/PCP (spec 02).
+- Without a port forward: the lookup network, UDP hole punching and the
+  one-click Cloudflare tunnel. A host that moves is found again (spec 02, D20).
 - One fixed host (the creator); temporary text chat, end to end encrypted.
 - Installer and first-run wizard (spec 06).
 - Once it works: make the repository public (D7) and turn on private
   vulnerability reporting. Publish it as a clearly marked test release.
 - **Security gate:** SEC-1 to SEC-6 tested; invite and handshake parsers
-  fuzzed; non-members provably cannot reach the server.
+  fuzzed; non-members provably cannot reach the server; forged or replayed
+  host records rejected (SEC-12, SEC-13).
 - **Exit:** two non-technical testers on different home networks talk within 10
   minutes of downloading, without help.
 
@@ -66,9 +69,9 @@ not start the next one with an open high-severity finding.
 - Voice setup kept in the group log, so it follows the host (HST-11).
 - Members host while the creator is offline; one PC hosts several groups
   (HST-12 to HST-16).
-- Lookup network, address sharing, hole punching (spec 02).
+- Address records passed on by members, and local network discovery (spec 02).
 - Background mode in the tray.
-- **Security gate:** forged or replayed host and address records rejected
+- **Security gate:** forged or replayed host claims rejected after a failover
   (SEC-12, SEC-13); groups on one PC kept apart (SEC-25).
 - **Exit:** with 5 nodes, killing the host restores voice within 30 seconds with
   rooms and permissions intact; a group whose addresses all changed reconnects
@@ -77,7 +80,7 @@ not start the next one with an open high-severity finding.
 
 ### M4: Reach and extras
 
-- Cloudflare tunnel with one-click setup (spec 02).
+- Named Cloudflare tunnels with the person's own token (spec 02).
 - Temporary public servers for guests; several servers per group (spec 04).
 - Lending PCs to friends, then to friends of friends (spec 09).
 - Second device with a one-time code (spec 03).
@@ -136,8 +139,8 @@ It would be optional, so groups without it still need no hosted server.
 | Voice setup follows the host; several groups on one PC | 04 | M3 |
 | Friends and friends of friends lend their PCs | 09 | M4 |
 | Private to the group, validated users, re-invite | 03 | M1 |
-| UPnP, Cloudflare, or local only | 02 | M1, M4 |
-| Tracking changed addresses and tunnel URLs | 02 | M3 |
+| UPnP, Cloudflare, or local only | 02 | M1 |
+| Tracking changed addresses and tunnel URLs | 02 | M1 |
 | Background mode, finding nodes | 02, 05 | M3 |
 | Quick invite link | 03 | M1 |
 | Permanent group chat mirrored on all nodes, DMs | 03 | M2 |

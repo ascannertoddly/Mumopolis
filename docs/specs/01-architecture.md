@@ -44,9 +44,9 @@ small.
   exception is a join request carrying a valid invite (spec 03).
 - **ARC-7** Voice datagrams use QUIC unreliable datagrams. Mumble's control
   stream and chat sync use separate QUIC streams.
-- **ARC-8** Where only TCP gets through, agents use TLS inside a WebSocket
-  with the same authentication, and Mumble carries voice over its built-in
-  TCP mode.
+- **ARC-8** Where only TCP gets through, agents carry their QUIC packets in a
+  WebSocket, one packet per message, through the host's tunnel. The connection
+  inside, and its authentication, are the same as over UDP.
 
 ## Repository layout
 

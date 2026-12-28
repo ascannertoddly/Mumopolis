@@ -23,6 +23,7 @@
 | D17 | A friend's PC can host a group its owner is not in, and the owner can turn this off (spec 09, 2026-12-27). |
 | D18 | Look into friends of friends hosting. Outcome: possible, included as an opt-in, two-way option (spec 09, LND-9 to LND-11). |
 | D19 | A PC outside the group may host although its owner could listen to voice. The group is warned; voice is not end to end encrypted in version 1 (LND-13, 2026-12-27). |
+| D20 | M1 must connect friends without a manual port forward, also when UPnP and NAT-PMP fail, and find a host again when its IP or tunnel address changes. Hole punching, the lookup network and the one-click Cloudflare tunnel move from M3 and M4 into M1, ahead of M2 (2026-12-27). |
 
 ### Outcome of the condition in D12
 
@@ -68,3 +69,7 @@ that builds it.
 | A18 | The outside address comes from api.ipify.org, with STUN as the fallback (CON-4). | Asked for after the first Windows test. It works over ordinary HTTPS, and the service says it keeps no visitor information. |
 | A19 | The host tells a removed member it was removed when that member next connects. | A member who was away would otherwise retry forever. They learn only their own removal. |
 | A20 | In M1 the first-run questions are a name, then a new group or an invite. Sound setup is Mumble's own wizard, and the connection check is in the group panel. | Avatars come with M2 and the background mode with M3, so their wizard steps would have nothing behind them yet. |
+| A21 | The tunnel carries the agents' own QUIC packets, one per WebSocket message (ARC-8). | One connection type, one authentication and one set of tests, whichever way friends arrive. Cloudflare sees only encrypted packets. It replaces "TLS inside a WebSocket". |
+| A22 | A named tunnel with the person's own token (CON-9, SEC-17) is not in M1. | It needs a Cloudflare account and a domain. The quick tunnel needs neither, and its changing address is found through the lookup network. |
+| A23 | Hole punching is coordinated through the lookup network alone, not through a member both can reach (CON-2). | Members do not connect to each other yet, and this works with nobody else online. |
+| A24 | A member who was away while someone was removed, and whose host has also moved since, needs a new invite. | The place of the host's address record follows the group key (CON-13), which that member does not have yet. |
