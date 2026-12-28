@@ -16,10 +16,14 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Get the built client
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 52188477518 -R "$env:GITHUB_REPOSITORY" -n mumopolis-windows-test-build -D app
+        run: gh run download 52198570478 -R "$env:GITHUB_REPOSITORY" -n mumopolis-windows-test-build -D app
 
       # A virtual speaker and microphone (VB-CABLE), for this throwaway machine.
       - name: Add a sound device
@@ -53,14 +57,27 @@ jobs:
           Restart-Service audiosrv -Force
           Get-PnpDevice -Class AudioEndpoint | Format-Table Status, FriendlyName
 
-      - name: Open every dialog under page heap
+      - name: Open every dialog, hosting and then joined, under page heap
         run: |
           $mumble = (Get-ChildItem app -Recurse -Filter mumble.exe | Select-Object -First 1).FullName
+          $server = (Get-ChildItem app -Recurse -Filter mumble-server.exe | Select-Object -First 1).FullName
+          $agent = (Get-ChildItem app -Recurse -Filter mumo-agent.exe | Select-Object -First 1).FullName
+          $env:MUMOPOLIS_AGENT = $agent
+          $env:MUMOPOLIS_SERVER = $server
           $debuggers = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
           & "$debuggers\gflags.exe" /p /enable mumble.exe /full
-          $env:MUMOPOLIS_CHECK_DIALOGS = "1"
-          $symbols = "srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
-          & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; lm; q" $mumble -m
-          "debugger exit: $LASTEXITCODE"
+          $symbols = "$(Split-Path $mumble);srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
+          $hosting = Start-Process python -PassThru -NoNewWindow -ArgumentList `
+            "tests/dialog_host.py", "`"$agent`"", "`"$server`"", "$env:RUNNER_TEMP\host", "$env:RUNNER_TEMP\invite"
+          foreach ($i in 1..30) { if (Test-Path "$env:RUNNER_TEMP\invite") { break }; Start-Sleep 1 }
+          $env:MUMOPOLIS_CHECK_DIALOGS = "connected"
+          foreach ($role in "host", "member") {
+            "=== $role"
+            $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\client-$role"
+            if ($role -eq "member") { $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw }
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; q" $mumble -m
+            "=== $role done: $LASTEXITCODE"
+          }
+          taskkill /t /f /pid $hosting.Id
           $log = "$env:APPDATA\Mumble\Mumble\Console.txt"
           if (Test-Path $log) { Get-Content $log -Tail 40 }
