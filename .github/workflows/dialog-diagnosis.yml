@@ -25,6 +25,16 @@ jobs:
       - name: Add a sound device
         run: |
           $ErrorActionPreference = "Stop"
+          # Windows denies the microphone on a fresh server image.
+          foreach ($hive in "HKLM:", "HKCU:") {
+            $key = "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($path in $key, "$key\NonPackaged") {
+              New-Item -Path $path -Force | Out-Null
+              Set-ItemProperty -Path $path -Name Value -Value Allow
+            }
+          }
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" -Force |
+            New-ItemProperty -Name LetAppsAccessMicrophone -Value 1 -Force | Out-Null
           Set-Service audiosrv -StartupType Automatic
           Start-Service audiosrv
           Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile vb.zip
