@@ -85,6 +85,9 @@ jobs:
           cargo test --locked --release -p mumo-core -p mumo-windows -p mumo-agent
           # CON-4 against the real address service.
           cargo test --locked --release -p mumo-agent --lib -- --ignored
+          # CON-9: a group joined and used through a real Cloudflare quick tunnel,
+          # installing cloudflared the way the app does.
+          cargo test --locked --release -p mumo-agent --test group real_cloudflare -- --ignored --nocapture
           cargo build --locked --release -p mumo-agent
 
       - name: Build the installer

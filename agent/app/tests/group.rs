@@ -547,6 +547,61 @@ async fn con9_a_friend_can_join_and_talk_through_the_tunnel_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The real thing, so only where asked for: installs Cloudflare's program if it
+/// is missing, opens a quick tunnel and talks through it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the internet and installs cloudflared"]
+async fn con9_con14_a_real_cloudflare_quick_tunnel_carries_a_group() {
+    let server = PathBuf::from(std::env::var_os("MUMBLE_SERVER").expect("MUMBLE_SERVER"));
+    let root = std::env::temp_dir().join(format!("mumo-cloudflare-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    let mut ann = start_with(root.join("ann"), &server, |o| o.local_only = false);
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let turn_on = |install| Command::Tunnel { on: true, install };
+    ann.send(turn_on(false)).await;
+    // Longer than `until` waits: installing takes a while.
+    let up = async {
+        loop {
+            let event = ann.events.recv().await.expect("the agent stopped");
+            let Event::Tunnel { state, detail } = event else {
+                continue;
+            };
+            eprintln!("tunnel: {state} {detail}");
+            match state.as_str() {
+                "on" => break,
+                "failed" => panic!("{detail}"),
+                "missing" => ann.send(turn_on(true)).await,
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(720), up)
+        .await
+        .expect("no tunnel");
+
+    let link = ann.invite().await;
+    let mut invite = mumo_core::invite::Invite::parse(&link).unwrap();
+    assert!(invite
+        .tunnel
+        .as_deref()
+        .is_some_and(|t| t.ends_with(".trycloudflare.com")));
+    // Only the tunnel is left to get there by.
+    invite.addresses.clear();
+
+    let mut bob = start(root.join("bob"), &server);
+    let voice = let_in(&mut ann, &mut bob, invite.link()).await;
+    talk(&mut ann, &mut bob, &voice, "through Cloudflare").await;
+
+    ann.stop().await;
+    bob.stop().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// CON-11 to CON-13: the host comes back somewhere else, and the member finds
 /// it through the lookup network, here a private one on this PC.
 #[tokio::test(flavor = "multi_thread")]

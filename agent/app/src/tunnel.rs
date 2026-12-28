@@ -30,6 +30,8 @@ const IDLE: Duration = Duration::from_secs(30);
 const HANDSHAKE: Duration = Duration::from_secs(15);
 const START_PATIENCE: Duration = Duration::from_secs(45);
 const INSTALL_PATIENCE: Duration = Duration::from_secs(600);
+/// How long to wait, after it names the address, for the tunnel to be joined up.
+const REGISTER_PATIENCE: Duration = Duration::from_secs(20);
 
 fn limits() -> WebSocketConfig {
     WebSocketConfig::default()
@@ -253,6 +255,16 @@ pub async fn start(program: &Path, port: u16, dir: &Path) -> anyhow::Result<Clou
     let Ok(Some(host)) = timeout(START_PATIENCE, search).await else {
         bail!("Cloudflare gave no tunnel; this network may block it");
     };
+    // The address is named before it works. A friend who tries too soon can be
+    // left remembering that it does not exist.
+    let registered = async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.contains("Registered tunnel connection") {
+                break;
+            }
+        }
+    };
+    let _ = timeout(REGISTER_PATIENCE, registered).await;
     // Its output must be read for as long as it runs. It is not kept.
     let mut output = JoinSet::new();
     output.spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
