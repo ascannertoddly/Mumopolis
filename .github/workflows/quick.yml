@@ -1,7 +1,10 @@
-# CI-1: lint, agent tests and scans on every push.
+# CI-1: lint, agent tests and scans on every push, and on pull requests from
+# forks, whose pushes do not run here.
 name: Quick checks
 
-on: push
+on:
+  push:
+  pull_request:
 
 permissions:
   contents: read
@@ -12,6 +15,7 @@ concurrency:
 
 jobs:
   quick:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

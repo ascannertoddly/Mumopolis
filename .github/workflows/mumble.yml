@@ -9,6 +9,14 @@ on:
       - "tests/**"
       - "agent/**"
       - ".github/workflows/mumble.yml"
+  # Pull requests from forks, whose pushes do not run here.
+  pull_request:
+    paths:
+      - "mumble/**"
+      - ".gitmodules"
+      - "tests/**"
+      - "agent/**"
+      - ".github/workflows/mumble.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,6 +28,7 @@ concurrency:
 
 jobs:
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
