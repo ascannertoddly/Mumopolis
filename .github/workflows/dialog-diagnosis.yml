@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Turn on capture, crash a stand-in program, turn it off
+        shell: powershell
         run: |
           $exe = "crashme.exe"
           Add-Type -OutputType ConsoleApplication -OutputAssembly $exe -TypeDefinition 'class P { static void Main() { System.Runtime.InteropServices.Marshal.WriteInt32(System.IntPtr.Zero, 1); System.Environment.FailFast("x"); } }' -ErrorAction Stop
