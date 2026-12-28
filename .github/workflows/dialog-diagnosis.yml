@@ -75,6 +75,10 @@ jobs:
             "=== $role"
             $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\client-$role"
             if ($role -eq "member") { $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw }
+            # Answered beforehand: the mute cue popup would wait for a click.
+            New-Item -ItemType Directory -Force "$env:APPDATA\Mumble\Mumble" | Out-Null
+            '{"misc":{"audio_wizard_has_been_shown":true},"audio":{"mute_cue_popup_shown":true},"mumble_has_quit_normally":true,"settings_version":1}' |
+              Set-Content "$env:APPDATA\Mumble\Mumble\mumble_settings.json"
             $run = Start-Process $mumble -ArgumentList "-m" -PassThru
             if (-not $run.WaitForExit(90000)) {
               "=== $role HUNG, all thread stacks:"
@@ -85,6 +89,8 @@ jobs:
               & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; q" $mumble -m
             }
             "=== $role done: $($run.ExitCode)"
+            Get-Content "$env:APPDATA\Mumble\Mumble\Console.txt" -ErrorAction SilentlyContinue |
+              Select-String "dialog check"
           }
           taskkill /t /f /pid $hosting.Id
           $log = "$env:APPDATA\Mumble\Mumble\Console.txt"
