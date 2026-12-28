@@ -106,6 +106,12 @@ namespace {
 	}
 } // namespace
 
+void endCheck(int code) {
+	Global::get().s.mumbleQuitNormally = true;
+	Global::get().s.save();
+	std::_Exit(code);
+}
+
 void openInvite(const QString &link) {
 	if (running) {
 		running->setUp(link);
@@ -301,7 +307,7 @@ void Controller::handle(const QJsonObject &event) {
 void Controller::checkDialogsConnected() {
 	if (Global::get().uiSession == 0) {
 		qWarning("Mumopolis dialog check: not connected");
-		std::_Exit(3);
+		endCheck(3);
 	}
 	for (int round = 0; round < 2; ++round) {
 		QTimer::singleShot(3000, qApp, []() {
@@ -313,7 +319,7 @@ void Controller::checkDialogsConnected() {
 		qWarning("Mumopolis dialog check: Settings from the menu closed");
 	}
 	openEveryDialog(m_window);
-	std::_Exit(0);
+	endCheck(0);
 }
 
 void Controller::connectVoice(const QJsonObject &event) {

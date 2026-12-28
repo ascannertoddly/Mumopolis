@@ -859,7 +859,7 @@ int main(int argc, char **argv) {
 	const QByteArray check = qgetenv("MUMOPOLIS_CHECK_DIALOGS");
 	if (check == "1") {
 		Mumopolis::openEveryDialog(Global::get().mw);
-		std::_Exit(0);
+		Mumopolis::endCheck(0);
 	}
 
 	a.setQuitOnLastWindowClosed(false);

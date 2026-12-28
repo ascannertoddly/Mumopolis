@@ -35,6 +35,10 @@ void openInvite(const QString &link);
 /// every Settings page. A crash is the failure.
 void openEveryDialog(MainWindow *window);
 
+/// Leave at once after that check, recorded as a normal quit so that the next
+/// start does not stop to ask about broken settings.
+[[noreturn]] void endCheck(int code);
+
 class Controller : public QObject {
 	Q_OBJECT
 	Q_DISABLE_COPY(Controller)
