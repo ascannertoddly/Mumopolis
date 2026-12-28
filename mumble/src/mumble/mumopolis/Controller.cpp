@@ -239,11 +239,19 @@ void Controller::handle(const QJsonObject &event) {
 		const QJsonArray groups = event.value(QLatin1String("groups")).toArray();
 		m_panel->setGroups(groups, QString());
 		if (qgetenv("MUMOPOLIS_CHECK_DIALOGS") == "connected") {
-			send({ { QLatin1String("cmd"), QLatin1String("create_group") },
-				   { QLatin1String("my_name"), QLatin1String("Check") },
-				   { QLatin1String("group_name"), QLatin1String("Check") } });
-			m_myName = QLatin1String("Check");
-			QTimer::singleShot(15000, this, [this]() { checkDialogsConnected(); });
+			// With an invite, check as a joined member; without, as a host.
+			const QString invite = qEnvironmentVariable("MUMOPOLIS_CHECK_INVITE");
+			m_myName             = QLatin1String("Check");
+			QJsonObject command{ { QLatin1String("my_name"), m_myName } };
+			if (invite.isEmpty()) {
+				command.insert(QLatin1String("cmd"), QLatin1String("create_group"));
+				command.insert(QLatin1String("group_name"), QLatin1String("Check"));
+			} else {
+				command.insert(QLatin1String("cmd"), QLatin1String("join"));
+				command.insert(QLatin1String("link"), invite);
+			}
+			send(command);
+			QTimer::singleShot(20000, this, [this]() { checkDialogsConnected(); });
 			return;
 		}
 		if (!m_pendingInvite.isEmpty() || groups.isEmpty()) {

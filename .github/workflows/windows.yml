@@ -132,7 +132,21 @@ jobs:
             & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
             throw "a dialog crashed the hosting client: $($run.ExitCode)"
           }
-          Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS
+          # And as a member who has joined someone else's group.
+          $hosting = Start-Process python -PassThru -NoNewWindow -ArgumentList `
+            "tests/dialog_host.py", "`"$dir\mumo-agent.exe`"", "`"$dir\mumble-server.exe`"", `
+            "$env:RUNNER_TEMP\host", "$env:RUNNER_TEMP\invite"
+          foreach ($i in 1..30) { if (Test-Path "$env:RUNNER_TEMP\invite") { break }; Start-Sleep 1 }
+          $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw
+          $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\member"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the joined dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the joined client: $($run.ExitCode)"
+          }
+          taskkill /t /f /pid $hosting.Id
+          Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS, Env:MUMOPOLIS_CHECK_INVITE, Env:MUMOPOLIS_DATA
           & "$debuggers\gflags.exe" /p /disable mumble.exe
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }

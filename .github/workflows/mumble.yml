@@ -72,6 +72,20 @@ jobs:
             MUMOPOLIS_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" \
             timeout 120 build/mumble/mumble -m
 
+      - name: Open every dialog as a joined member
+        run: |
+          tests/dialog_host.py agent/target/debug/mumo-agent build/mumble/mumble-server \
+            "$RUNNER_TEMP/host" "$RUNNER_TEMP/invite" &
+          host=$!
+          trap 'kill $host' EXIT
+          for _ in $(seq 30); do test -s "$RUNNER_TEMP/invite" && break; sleep 1; done
+          MUMOPOLIS_CHECK_DIALOGS=connected QT_QPA_PLATFORM=offscreen \
+            MUMOPOLIS_CHECK_INVITE="$(cat "$RUNNER_TEMP/invite")" \
+            MUMOPOLIS_DATA="$RUNNER_TEMP/member" \
+            MUMOPOLIS_AGENT="$GITHUB_WORKSPACE/agent/target/debug/mumo-agent" \
+            MUMOPOLIS_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" \
+            timeout 120 build/mumble/mumble -m
+
       - name: SEC-20 idle traffic check
         run: sudo tests/sec20_idle_capture.sh build/mumble
 
