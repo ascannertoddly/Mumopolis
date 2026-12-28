@@ -616,8 +616,50 @@ async fn con9_con14_a_real_cloudflare_quick_tunnel_carries_a_group() {
     // Only the tunnel is left to get there by.
     invite.addresses.clear();
 
+    let name = invite.tunnel.clone().unwrap();
     let mut bob = start(root.join("bob"), &server);
-    let voice = let_in(&mut ann, &mut bob, invite.link()).await;
+    bob.send(Command::Join {
+        link: invite.link(),
+        my_name: "Bob".into(),
+    })
+    .await;
+    // Cloudflare can take a while to make a new name findable, so this waits
+    // longer than `until` and says how it is going.
+    let started = std::time::Instant::now();
+    let asked = async {
+        loop {
+            tokio::select! {
+                event = ann.events.recv() => {
+                    if let Some(Event::Pending { mut people }) = event {
+                        if !people.is_empty() {
+                            break people.remove(0);
+                        }
+                    }
+                }
+                event = bob.events.recv() => {
+                    if let Some(Event::Offline { reason }) = event {
+                        let found = tokio::net::lookup_host((name.as_str(), 443))
+                            .await
+                            .map(Iterator::count)
+                            .map_err(|e| e.to_string());
+                        eprintln!(
+                            "after {:?}: {reason}; addresses for the tunnel's name: {found:?}",
+                            started.elapsed()
+                        );
+                    }
+                }
+            }
+        }
+    };
+    let request = timeout(Duration::from_secs(360), asked)
+        .await
+        .expect("the request never came through the tunnel");
+    eprintln!("the request arrived after {:?}", started.elapsed());
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    let voice = bob.voice().await;
     talk(&mut ann, &mut bob, &voice, "through Cloudflare").await;
 
     ann.stop().await;
