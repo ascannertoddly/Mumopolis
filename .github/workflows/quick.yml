@@ -1,7 +1,10 @@
-# CI-1: lint, agent tests and scans on every push.
+# CI-1: lint, agent tests and scans on every push, and on pull requests from
+# forks, whose pushes do not run here.
 name: Quick checks
 
-on: push
+on:
+  push:
+  pull_request:
 
 permissions:
   contents: read
@@ -12,6 +15,7 @@ concurrency:
 
 jobs:
   quick:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -45,7 +49,9 @@ jobs:
       - name: Static scan of changed C++
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck >/dev/null
-          grep -rlE '^// MUMOPOLIS:' mumble/src | xargs cppcheck --error-exitcode=1 --quiet \
+          # duplInheritedMember is upstream's own style in headers we do not change.
+          grep -rlE '^// MUMOPOLIS:' mumble/src | xargs cppcheck --error-exitcode=1 --quiet --language=c++ \
+            --suppress=duplInheritedMember \
             --enable=warning,portability --library=qt --inline-suppr --suppress=missingInclude \
             --suppress=missingIncludeSystem --suppress=unknownMacro --suppress=uninitMemberVar
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Mumopolis icon (VOI-7): a speech bubble holding a small town. Original
+     work, under the Mumopolis BSD-3 license. -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="4" y="4" width="248" height="248" rx="56" ry="56" fill="#17686f"/>
+  <path fill="#ffffff" d="M64 42 H192 C210 42 224 56 224 74 V152 C224 170 210 184 192 184 H124 L66 224 L76 184 H64 C46 184 32 170 32 152 V74 C32 56 46 42 64 42 Z"/>
+  <path fill="#17686f" d="M58 160 V114 L80 94 L102 114 V160 Z"/>
+  <path fill="#e8962e" d="M108 160 V90 L128 66 L148 90 V160 Z"/>
+  <path fill="#17686f" d="M154 160 V122 L176 102 L198 122 V160 Z"/>
+</svg>

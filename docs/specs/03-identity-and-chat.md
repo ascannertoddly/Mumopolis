@@ -28,7 +28,8 @@ purpose label.
 - **GRP-2** Only the creator and admins admit or remove people. The creator
   cannot be removed. Every agent verifies the whole log itself.
 - **GRP-3** When admins act while apart, logs merge deterministically, and a
-  removal or demotion wins over that person's concurrent actions.
+  removal or demotion wins over that person's concurrent actions. If two admins
+  remove or demote each other, the longer-standing one wins.
 - **GRP-4** At most 25 members.
 
 ## Invites
@@ -40,6 +41,10 @@ purpose label.
   chosen name. An admin sees the request with a short comparison code and
   approves or refuses. Nothing about the group is sent before approval.
 - **INV-3** If no admin is online the request waits.
+
+  Until host records can be shared (M3), only the hosting PC creates invites,
+  because a newcomer checks the host against the inviter's key. Any admin who
+  is connected can approve.
 - **INV-4** Removal revokes all the person's devices, rotates the group key and
   rendezvous secret, and disconnects them. Returning needs a new invite.
 

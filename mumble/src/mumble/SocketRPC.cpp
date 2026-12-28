@@ -202,7 +202,9 @@ void SocketRPCClient::processXml() {
 			iter = qmRequest.find(QLatin1String("href"));
 			if (iter != qmRequest.constEnd()) {
 				QUrl u = iter.value().toUrl();
-				if (u.isValid() && u.scheme() == QLatin1String("mumble")) {
+				// MUMOPOLIS: invite links reach the running app too (INV-1).
+				if (u.isValid()
+					&& (u.scheme() == QLatin1String("mumble") || u.scheme() == QLatin1String("mumopolis"))) {
 					OpenURLEvent *oue = new OpenURLEvent(u);
 					qApp->postEvent(Global::get().mw, oue);
 					ack = true;

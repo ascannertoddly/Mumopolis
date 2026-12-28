@@ -13,7 +13,7 @@ and members' PCs.
   voice (D4).
 - A PC lent by a non-member (spec 09) cannot read chat but can technically
   hear voice; the group accepts this with a warning (D19).
-- Tunnel companies, STUN servers, DHT nodes, internet providers and the
+- Tunnel companies, the address service (ipify), STUN servers, DHT nodes, internet providers and the
   local network are not trusted with content.
 - Guests on public servers are hostile until shown otherwise.
 
@@ -32,7 +32,7 @@ member's old copies.
 | SEC-3 | Invites are single use, expire and need admin approval. |
 | SEC-4 | Unauthenticated peers get tight limits on size, rate and connection count. |
 | SEC-5 | Private keys and database keys are protected by DPAPI and never logged or sent in clear. |
-| SEC-6 | The client-agent pipe accepts only the current user. |
+| SEC-6 | The client-agent channel accepts only the current user (ARC-5). |
 | SEC-7 | The server never receives message text in private groups. |
 | SEC-8 | Stored history, files and server copies are encrypted. |
 | SEC-9 | Removal rotates the group key and rendezvous secret before new messages are sent. |
@@ -70,9 +70,12 @@ The complete list. Adding one needs a change here.
 |---|---|---|
 | Members' agents | The product | Local only mode limits to the local network |
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
-| STUN servers | Learn outside address | Yes |
-| BitTorrent DHT | Find friends | Yes |
-| Cloudflare | Tunnels | Off by default |
+| api.ipify.org (HTTPS) | Learn outside address | Yes, with Local only |
+| STUN servers | Learn outside address if ipify does not answer; hold the router's path open for hole punching | Yes, with Local only |
+| BitTorrent DHT and its public entry nodes | Find friends | Yes, with Local only |
+| Cloudflare (the tunnel service and `*.trycloudflare.com`) | Tunnels | Off by default |
+| cloudflare-dns.com (HTTPS) and the name servers of trycloudflare.com | See that a new tunnel's name can be found | Only with the tunnel |
+| Windows' package source (winget) and github.com | Install Cloudflare's program when the person asks | Only on request |
 | github.com | Updates and optional tool downloads | Yes |
 
 No analytics, no telemetry, no automatic crash upload. A "save diagnostics"

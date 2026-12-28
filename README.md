@@ -2,13 +2,44 @@
 
 Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 [Mumble](https://www.mumble.info/). One of the friends in the group hosts it
-from home; no hosted server of our own is involved.
+from home. There are no accounts and no hosted server of our own.
 
-**Status:** early development (M0 finished, M1 next). There is nothing to install yet.
+**Status:** early test builds for Windows. Expect bugs. The installer is not
+signed, and there is no release yet.
 
-## Building on Linux
+## What works
 
-Install [Mumble's build dependencies](mumble/docs/dev/build-instructions/build_linux.md), then:
+- Voice with Mumble's audio features, and temporary text chat that is end to
+  end encrypted
+- Invite links, with the host approving each person
+- Connecting between homes without forwarding a port in most cases, with an
+  optional Cloudflare tunnel where that is not enough
+- A hosted group stays up while the app is open
+
+Not yet built: saved chat history, another PC taking over when the host leaves,
+and other platforms than Windows and Linux. See [docs/PLAN.md](docs/PLAN.md).
+
+## Privacy, in short
+
+- No analytics, telemetry or automatic crash upload.
+- Friends in your group can see your internet address. Voice is encrypted on
+  the network, but the friend who hosts could technically listen to it.
+- To connect friends, the app contacts api.ipify.org, public STUN servers run
+  by Google and Cloudflare, and the public BitTorrent lookup network. It uses a
+  Cloudflare tunnel only if you turn it on. "Only connect on my home network"
+  turns all of this off. The full list is in
+  [spec 08](docs/specs/08-security.md).
+
+## Trying it
+
+[docs/try-it.md](docs/try-it.md) walks through installing and testing on two
+PCs. The installer comes from the "Windows build" workflow.
+
+## Building
+
+On Linux, install
+[Mumble's build dependencies](mumble/docs/dev/build-instructions/build_linux.md),
+then:
 
 ```sh
 git submodule update --init --recursive
@@ -16,6 +47,9 @@ cmake -S mumble -B build/mumble -G Ninja -Dice=OFF -Dzeroconf=OFF -Doverlay-xcom
 cmake --build build/mumble
 (cd agent && cargo test)
 ```
+
+The Windows build and installer are in
+[.github/workflows/windows.yml](.github/workflows/windows.yml).
 
 ## Where to start
 

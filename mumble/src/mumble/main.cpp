@@ -19,7 +19,9 @@
 #include "Log.h"
 #include "Logger.h"
 #include "MainWindow.h"
+// MUMOPOLIS:
 #include "ServerHandler.h"
+#include "mumopolis/Controller.h"
 #ifdef USE_ZEROCONF
 #	include "Zeroconf.h"
 #endif
@@ -64,6 +66,7 @@
 #include <QtWidgets/QTextBrowser>
 
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <map>
@@ -234,6 +237,7 @@ struct CLIOptions {
 	bool dumpInputStreams         = false;
 	bool printEchoCancelQueue     = false;
 	bool skipSettingsBackupPrompt = false;
+	bool mumopolisUninstall       = false; // MUMOPOLIS:
 	bool noWindowStates           = false;
 
 	std::optional< std::string > configFile;
@@ -362,6 +366,9 @@ CLIOptions parseCLI(int argc, char **argv) {
 		->option_text("<url> | <plugin_list>")
 		->group(CLIOptions::CLI_GENERAL_SECTION);
 
+	// MUMOPOLIS: for the uninstaller only (INS-4), so not listed in the help.
+	app.add_flag("--mumopolis-uninstall", options.mumopolisUninstall)->group("");
+
 	CLI::App *rpc = app.add_subcommand("rpc", "Remote control a running instance of Mumble");
 	rpc->add_option("action", options.rpcCommand, "Action to perform")
 		->required()
@@ -421,6 +428,12 @@ int main(int argc, char **argv) {
 
 	if (options.quit) {
 		return options.exitCode;
+	}
+
+	// MUMOPOLIS: the uninstaller asks whether to delete keys and groups (INS-4).
+	if (options.mumopolisUninstall) {
+		Mumopolis::askToForget();
+		return 0;
 	}
 
 	// This argument has to be parsed first, since it's value is needed to create the global struct,
@@ -521,7 +534,10 @@ int main(int argc, char **argv) {
 			if (!options.rpcMode) {
 				QString qHyperlink = QString::fromStdString(*options.hyperlink);
 				QUrl u             = QUrl::fromEncoded(qHyperlink.toUtf8());
-				if (u.isValid() && (u.scheme() == QLatin1String("mumble"))) {
+				if (u.isValid()
+					&& (u.scheme() == QLatin1String("mumble")
+						// MUMOPOLIS: an invite link (INV-1).
+						|| u.scheme() == QLatin1String("mumopolis"))) {
 					url = u;
 				} else {
 					QFile f(qHyperlink);
@@ -843,13 +859,23 @@ int main(int argc, char **argv) {
 
 	SocketRPC *srpc = new SocketRPC(QLatin1String("Mumble"));
 
-	Global::get().l->log(Log::Information, MainWindow::tr("Welcome to Mumble."));
+	// MUMOPOLIS: our own name (VOI-7).
+	Global::get().l->log(Log::Information, Mumopolis::enabled() ? MainWindow::tr("Welcome to Mumopolis.")
+																: MainWindow::tr("Welcome to Mumble."));
 
 	Audio::start();
 
+	// MUMOPOLIS: the installed program checks its own windows in CI.
+	const QByteArray check = qgetenv("MUMOPOLIS_CHECK_DIALOGS");
+	if (check == "1") {
+		Mumopolis::openEveryDialog(Global::get().mw);
+		Mumopolis::endCheck(0);
+	}
+
 	a.setQuitOnLastWindowClosed(false);
 
-	if (!Global::get().s.audioWizardShown) {
+	// MUMOPOLIS: nobody is there to answer it in the connected dialog check.
+	if (!Global::get().s.audioWizardShown && check != "connected") {
 		auto wizard = std::make_unique< AudioWizard >(Global::get().mw);
 		wizard->exec();
 
@@ -865,9 +891,12 @@ int main(int argc, char **argv) {
 				Global::get().s.kpCertificate = kp;
 		}
 		if (!CertWizard::validateCert(Global::get().s.kpCertificate)) {
-			CertWizard *cw = new CertWizard(Global::get().mw);
-			cw->exec();
-			delete cw;
+			// MUMOPOLIS: no certificate questions; one is made below (VOI-6).
+			if (!Mumopolis::enabled()) {
+				CertWizard *cw = new CertWizard(Global::get().mw);
+				cw->exec();
+				delete cw;
+			}
 
 			if (!CertWizard::validateCert(Global::get().s.kpCertificate)) {
 				Global::get().s.kpCertificate = CertWizard::generateNewCert();
@@ -906,7 +935,11 @@ int main(int argc, char **argv) {
 	Global::get().mw->msgBox(MainWindow::tr("Skipping version check in debug mode."));
 #endif // QT_NO_DEBUG
 
-	if (url.isValid()) {
+	// MUMOPOLIS: the agent decides where to connect.
+	if (Mumopolis::enabled()) {
+		auto *mumopolis = new Mumopolis::Controller(Global::get().mw);
+		mumopolis->start(url.scheme() == QLatin1String("mumopolis") ? url.toString() : QString());
+	} else if (url.isValid()) {
 		OpenURLEvent *oue = new OpenURLEvent(url);
 		qApp->postEvent(Global::get().mw, oue);
 #ifdef Q_OS_MACOS

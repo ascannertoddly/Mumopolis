@@ -9,29 +9,60 @@
 ## Order tried in Automatic
 
 - **CON-2** 1) local network, 2) IPv6 direct, 3) IPv4 with a port opened by
-  PCP, NAT-PMP or UPnP, 4) UDP hole punching, coordinated by a member both can
-  reach, 5) a tunnel the host has turned on. Several are probed at once and the best working one wins.
-- **CON-3** One UDP port per PC (random, remembered), plus the same TCP number
-  for ARC-8. Router mappings are leases, renewed while running and removed on
+  PCP, NAT-PMP or UPnP, 4) UDP hole punching, coordinated through the lookup
+  network, 5) a tunnel the host has turned on. Direct addresses are tried at
+  once, the tunnel a few seconds later, and hole punching if neither has
+  answered. The first that works wins.
+- **CON-3** One UDP port per PC (random, remembered). Router mappings are leases, renewed while running and removed on
   exit.
-- **CON-4** Public STUN servers report this PC's outside address. The list is
-  configurable. They learn the IP address only.
+- **CON-4** api.ipify.org, a web service that reports the caller's address and
+  says it keeps no visitor information, is asked for this PC's outside IPv4
+  address. Public STUN servers are the fallback when it does not answer. Both
+  are configurable and learn the IP address only. Invites always carry the
+  outside address with this PC's own port, as well as any port the router
+  opened, so that a forward made by hand works.
 - **CON-5** Reachability from outside is tested by another member. With none
-  online it is shown as "not yet known".
+  online it is shown as "not yet known". The host also tries its own outside
+  address through the router. Success shows that the port is open. Failure
+  proves nothing, because many routers cannot do this.
+- **CON-15** The app says what it found and what to do about it: whether the
+  router opened a port and if not why, which UDP port to forward to which local
+  address, and whether a second router or the internet provider is in the way.
+  "Check again" repeats the checks without restarting.
+- **CON-16** Each new try to reach a host uses a new source port. A router that
+  saw earlier tries go unanswered can otherwise keep refusing them after a port
+  forward has been added.
+
+## Hole punching
+
+A member that cannot get through leaves a sealed record on the lookup network
+saying where it is calling from, as a public STUN server sees it. The host
+watches for these records: one place for the group's members and one for each
+open invite. It then sends small packets from its own port to the caller's
+addresses, so that its router lets the caller in. The first packets live only a
+few hops: they open the host's router without reaching the caller's, because
+some routers that receive an unasked packet then use another port for the same
+peer. For the same reason the member takes a new port and waits a few seconds
+before it tries. A call takes about half a minute.
 
 ## Tunnels
 
 Cloudflare is the only tunnel (D14). It carries HTTP and WebSocket for public
-addresses and no public UDP, so voice through it uses TCP mode, with more delay
-and jitter under packet loss. Friends need no extra software (ARC-8). A quick
+addresses and no public UDP, so it carries the agents' packets over TCP
+(ARC-8), with more delay and jitter in voice under packet loss. Friends need no extra software (ARC-8). A quick
 tunnel's address changes each time; it is meant for testing, allows 200
 concurrent requests and has no uptime promise. A stable address needs a
 Cloudflare account and a domain.
 
 - **CON-9** Cloudflare: detect `cloudflared`; if missing, offer "Install it
   for me" (using `winget`, or the official download with its signature
-  checked) and a link to Cloudflare's instructions. Support quick tunnels and
-  a user-supplied named-tunnel token, stored encrypted.
+  checked) and a link to Cloudflare's instructions. Nothing is installed
+  without that choice. Support quick tunnels and, after M1, a user-supplied
+  named-tunnel token, stored encrypted (A22).
+  A new tunnel's name takes a moment to appear in public DNS, and a resolver
+  asked too soon can say for half an hour that it does not exist. The host
+  therefore tells nobody the name until the name servers in charge of it have
+  it. Only they are asked, because they remember nothing.
 - **CON-10** When a tunnel address changes, sign and publish the new one
   (below) and reconnect automatically.
 - **CON-14** The tunnel's TLS certificate is checked against the public
@@ -66,6 +97,13 @@ Cloudflare account and a domain.
 The DHT is the best fit as the last automatic step, not the first. If testing
 shows networks that block it, add Tor or public relays for address records
 only.
+
+### Built in M1
+
+Sources a) and d), and a new invite for e). Local discovery and records passed
+on by members come later. A host publishes its record when it changes and
+every half hour. Records older than two hours, or signed by a device other than
+the host's, are not used.
 
 ## Limits to state in the app
 

@@ -7,6 +7,15 @@ on:
       - "mumble/**"
       - ".gitmodules"
       - "tests/**"
+      - "agent/**"
+      - ".github/workflows/mumble.yml"
+  # Pull requests from forks, whose pushes do not run here.
+  pull_request:
+    paths:
+      - "mumble/**"
+      - ".gitmodules"
+      - "tests/**"
+      - "agent/**"
       - ".github/workflows/mumble.yml"
   workflow_dispatch:
 
@@ -19,6 +28,7 @@ concurrency:
 
 jobs:
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -54,5 +64,45 @@ jobs:
       - name: Upstream tests
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/mumble --output-on-failure
 
+      # Crashes here are how the Settings window failed with no audio system.
+      - name: Open every dialog
+        run: MUMOPOLIS_CHECK_DIALOGS=1 QT_QPA_PLATFORM=offscreen timeout 120 build/mumble/mumble -m
+
+      - name: Agent tests with the real voice server
+        working-directory: agent
+        run: |
+          rustup show
+          MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" cargo test --locked -p mumo-agent
+
+      - name: Open every dialog while hosting
+        run: |
+          MUMOPOLIS_CHECK_DIALOGS=connected QT_QPA_PLATFORM=offscreen \
+            MUMOPOLIS_AGENT="$GITHUB_WORKSPACE/agent/target/debug/mumo-agent" \
+            MUMOPOLIS_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" \
+            timeout 120 build/mumble/mumble -m
+
+      - name: Open every dialog as a joined member
+        run: |
+          tests/dialog_host.py agent/target/debug/mumo-agent build/mumble/mumble-server \
+            "$RUNNER_TEMP/host" "$RUNNER_TEMP/invite" &
+          host=$!
+          trap 'kill $host' EXIT
+          for _ in $(seq 30); do test -s "$RUNNER_TEMP/invite" && break; sleep 1; done
+          MUMOPOLIS_CHECK_DIALOGS=connected QT_QPA_PLATFORM=offscreen \
+            MUMOPOLIS_CHECK_INVITE="$(cat "$RUNNER_TEMP/invite")" \
+            MUMOPOLIS_DATA="$RUNNER_TEMP/member" \
+            MUMOPOLIS_AGENT="$GITHUB_WORKSPACE/agent/target/debug/mumo-agent" \
+            MUMOPOLIS_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" \
+            timeout 120 build/mumble/mumble -m
+
       - name: SEC-20 idle traffic check
         run: sudo tests/sec20_idle_capture.sh build/mumble
+
+      # Two agents on either side of simulated home routers.
+      - name: CON-2 and CON-12 router tests
+        run: |
+          sudo apt-get install -y -qq miniupnpd miniupnpd-nftables nftables iproute2 iptables >/dev/null
+          sudo systemctl stop miniupnpd || true
+          cargo build --locked --manifest-path agent/Cargo.toml -p mumo-agent --examples
+          sudo tests/router_sim.py agent/target/debug/mumo-agent build/mumble/mumble-server \
+            agent/target/debug/examples/lookup_nodes

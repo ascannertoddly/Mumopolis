@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - "mumble/**"
+      - "agent/**"
+      - "installer/**"
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -64,11 +66,117 @@ jobs:
             -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_UNITY_BUILD=ON ^
             -DCMAKE_TOOLCHAIN_FILE="%MUMBLE_ENVIRONMENT_DIR%/scripts/buildsystems/vcpkg.cmake" ^
             -DVCPKG_TARGET_TRIPLET=%MUMBLE_VCPKG_TRIPLET% ^
-            -Dstatic=ON -Dbundled-spdlog=OFF -Dbundled-cli11=OFF -Dtests=ON ^
+            -Dsymbols=ON -Dstatic=ON -Dbundled-spdlog=OFF -Dbundled-cli11=OFF -Dtests=ON ^
             -Dice=OFF -Dzeroconf=OFF -Doverlay=OFF -Dasio=OFF -Dg15=OFF ^
             -Denable-mysql=OFF -Denable-postgresql=OFF || exit /b 1
           cmake --build build/mumble || exit /b 1
           ctest --test-dir build/mumble --output-on-failure || exit /b 1
+
+      - name: Build and test the agent with the real voice server
+        working-directory: agent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          # No Visual C++ runtime download needed.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup show
+          export MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server.exe"
+          cargo test --locked --release -p mumo-core -p mumo-windows -p mumo-agent
+          # CON-4 against the real address service.
+          cargo test --locked --release -p mumo-agent --lib -- --ignored
+          cargo build --locked --release -p mumo-agent
+
+      - name: Build the installer
+        shell: pwsh
+        run: installer/build.ps1 -Version "0.1.${{ github.run_number }}"
+
+      # INS-1, INS-2, INS-4: install, check, remove.
+      - name: Install and uninstall it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msi = (Get-Item build/installer/*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "install failed" }
+          $dir = "$env:ProgramFiles\Mumopolis"
+          foreach ($f in "mumble.exe", "mumble-server.exe", "mumo-agent.exe") {
+            if (-not (Test-Path "$dir\$f")) { throw "$f is missing" }
+          }
+          # The two console programs start, so nothing they need is missing.
+          foreach ($f in "mumble-server.exe", "mumo-agent.exe") {
+            $run = Start-Process "$dir\$f" -ArgumentList "--version" -PassThru
+            if (-not $run.WaitForExit(30000)) { $run.Kill(); throw "$f did not answer" }
+            if ($run.ExitCode -ne 0) { throw "$f failed: $($run.ExitCode)" }
+          }
+          if (-not (Get-NetFirewallRule -DisplayName "Mumopolis")) { throw "no firewall rule" }
+          # The installed client opens Settings, the audio wizard and About.
+          $debuggers = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
+          # Page heap: memory corruption faults where it happens, not later.
+          & "$debuggers\gflags.exe" /p /enable mumble.exe /full
+          if ($LASTEXITCODE -ne 0) { throw "could not turn on page heap" }
+          $env:MUMOPOLIS_CHECK_DIALOGS = "1"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            # Again under the debugger, to show where it crashed.
+            $symbols = "$env:GITHUB_WORKSPACE\build\mumble;srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the client: $($run.ExitCode)"
+          }
+          # And again while hosting a group.
+          $env:MUMOPOLIS_CHECK_DIALOGS = "connected"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the connected dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the hosting client: $($run.ExitCode)"
+          }
+          # And as a member who has joined someone else's group.
+          $hosting = Start-Process python -PassThru -NoNewWindow -ArgumentList `
+            "tests/dialog_host.py", "`"$dir\mumo-agent.exe`"", "`"$dir\mumble-server.exe`"", `
+            "$env:RUNNER_TEMP\host", "$env:RUNNER_TEMP\invite"
+          foreach ($i in 1..30) { if (Test-Path "$env:RUNNER_TEMP\invite") { break }; Start-Sleep 1 }
+          $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw
+          $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\member"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the joined dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the joined client: $($run.ExitCode)"
+          }
+          taskkill /t /f /pid $hosting.Id
+          Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS, Env:MUMOPOLIS_CHECK_INVITE, Env:MUMOPOLIS_DATA
+          & "$debuggers\gflags.exe" /p /disable mumble.exe
+          # Uninstall as a person would and answer yes to the question (INS-4).
+          $data = "$env:APPDATA\Mumble\Mumble\mumopolis"
+          if (-not (Test-Path $data)) { throw "no data folder to delete" }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qb" -PassThru
+          $named = {
+            param($from, $name)
+            $from.FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new(
+              [System.Windows.Automation.AutomationElement]::NameProperty, $name))
+          }
+          foreach ($i in 1..90) {
+            $window = & $named ([System.Windows.Automation.AutomationElement]::RootElement) "Uninstall Mumopolis"
+            $yes = if ($window) { & $named $window "Yes" }
+            if ($yes) { break }
+            Start-Sleep 1
+          }
+          if (-not $yes) { $p.Kill(); throw "the uninstaller did not ask" }
+          $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "uninstall hung" }
+          if ($p.ExitCode -ne 0) { throw "uninstall failed" }
+          if (Test-Path $data) { throw "keys left behind after a yes" }
+          if (Test-Path "$dir\mumble.exe") { throw "files left behind" }
+          if (Get-NetFirewallRule -DisplayName "Mumopolis" -ErrorAction SilentlyContinue) { throw "rule left behind" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mumopolis-installer
+          path: build/installer/Mumopolis-*
+          retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -77,5 +185,20 @@ jobs:
             build/mumble/*.exe
             build/mumble/*.dll
             build/mumble/plugins/*.dll
+            build/mumble/mumble.pdb
+            agent/target/release/mumo-agent.exe
             THIRD_PARTY_NOTICES.md
           retention-days: 14
+
+      # CON-9: a group joined and used through a real Cloudflare quick tunnel,
+      # installing cloudflared the way the app does. Last, because it depends on
+      # Cloudflare: the installer above is kept even when this fails.
+      - name: Test a real Cloudflare tunnel
+        working-directory: agent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          export MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server.exe"
+          cargo test --locked --release -p mumo-agent --test group real_cloudflare -- --ignored --nocapture

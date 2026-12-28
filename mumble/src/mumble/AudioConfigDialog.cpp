@@ -206,6 +206,10 @@ void AudioInputDialog::verifyMicrophonePermission() {
 	}
 
 	AudioInputRegistrar *air = AudioInputRegistrar::qmNew->value(qcbSystem->currentText());
+	// MUMOPOLIS: no audio system may be available.
+	if (!air) {
+		return;
+	}
 	if (air->isMicrophoneAccessDeniedByOS()) {
 		qcbDevice->setEnabled(false);
 		if (air->name == QLatin1String("CoreAudio")) {
@@ -532,7 +536,13 @@ void AudioInputDialog::on_qcbSystem_currentIndexChanged(int) {
 }
 
 void AudioInputDialog::updateEchoEnableState() {
-	AudioInputRegistrar *air = AudioInputRegistrar::qmNew->value(qcbSystem->currentText());
+	// MUMOPOLIS: no audio system may be available, which crashed Settings.
+	AudioInputRegistrar *air =
+		AudioInputRegistrar::qmNew ? AudioInputRegistrar::qmNew->value(qcbSystem->currentText()) : nullptr;
+	if (!air) {
+		qcbEcho->setEnabled(false);
+		return;
+	}
 
 	AudioOutputDialog *outputWidget =
 		static_cast< AudioOutputDialog * >(ConfigDialog::getConfigWidget(AudioOutputDialog::name));
