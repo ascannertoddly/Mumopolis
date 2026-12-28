@@ -124,6 +124,14 @@ jobs:
             & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
             throw "a dialog crashed the client: $($run.ExitCode)"
           }
+          # And again while hosting a group.
+          $env:MUMOPOLIS_CHECK_DIALOGS = "connected"
+          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the connected dialog check hung" }
+          if ($run.ExitCode -ne 0) {
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            throw "a dialog crashed the hosting client: $($run.ExitCode)"
+          }
           Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS
           & "$debuggers\gflags.exe" /p /disable mumble.exe
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru

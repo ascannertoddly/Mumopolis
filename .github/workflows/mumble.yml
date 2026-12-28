@@ -65,6 +65,13 @@ jobs:
           rustup show
           MUMBLE_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" cargo test --locked -p mumo-agent
 
+      - name: Open every dialog while hosting
+        run: |
+          MUMOPOLIS_CHECK_DIALOGS=connected QT_QPA_PLATFORM=offscreen \
+            MUMOPOLIS_AGENT="$GITHUB_WORKSPACE/agent/target/debug/mumo-agent" \
+            MUMOPOLIS_SERVER="$GITHUB_WORKSPACE/build/mumble/mumble-server" \
+            timeout 120 build/mumble/mumble -m
+
       - name: SEC-20 idle traffic check
         run: sudo tests/sec20_idle_capture.sh build/mumble
 

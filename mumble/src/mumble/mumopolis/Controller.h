@@ -54,6 +54,7 @@ private:
 	void readEvents();
 	void handle(const QJsonObject &event);
 	void connectVoice(const QJsonObject &event);
+	void checkDialogsConnected();
 
 	MainWindow *m_window;
 	Panel *m_panel;

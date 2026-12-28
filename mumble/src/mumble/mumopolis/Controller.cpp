@@ -22,7 +22,11 @@
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QListWidget>
+
+#include <cstdlib>
 
 namespace Mumopolis {
 
@@ -228,6 +232,14 @@ void Controller::handle(const QJsonObject &event) {
 	if (kind == QLatin1String("ready")) {
 		const QJsonArray groups = event.value(QLatin1String("groups")).toArray();
 		m_panel->setGroups(groups, QString());
+		if (qgetenv("MUMOPOLIS_CHECK_DIALOGS") == "connected") {
+			send({ { QLatin1String("cmd"), QLatin1String("create_group") },
+				   { QLatin1String("my_name"), QLatin1String("Check") },
+				   { QLatin1String("group_name"), QLatin1String("Check") } });
+			m_myName = QLatin1String("Check");
+			QTimer::singleShot(15000, this, [this]() { checkDialogsConnected(); });
+			return;
+		}
 		if (!m_pendingInvite.isEmpty() || groups.isEmpty()) {
 			const QString invite = m_pendingInvite;
 			m_pendingInvite.clear();
@@ -282,6 +294,26 @@ void Controller::handle(const QJsonObject &event) {
 	} else if (kind == QLatin1String("error")) {
 		m_panel->showProblem(event.value(QLatin1String("message")).toString());
 	}
+}
+
+// For CI: as a person would, while hosting and connected: the menu's own path,
+// closed with OK, then every page.
+void Controller::checkDialogsConnected() {
+	if (Global::get().uiSession == 0) {
+		qWarning("Mumopolis dialog check: not connected");
+		std::_Exit(3);
+	}
+	for (int round = 0; round < 2; ++round) {
+		QTimer::singleShot(3000, qApp, []() {
+			if (auto *dialog = qobject_cast< QDialog * >(QApplication::activeModalWidget())) {
+				dialog->accept();
+			}
+		});
+		QMetaObject::invokeMethod(m_window, "openConfigDialog", Qt::DirectConnection);
+		qWarning("Mumopolis dialog check: Settings from the menu closed");
+	}
+	openEveryDialog(m_window);
+	std::_Exit(0);
 }
 
 void Controller::connectVoice(const QJsonObject &event) {

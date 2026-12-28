@@ -856,14 +856,16 @@ int main(int argc, char **argv) {
 	Audio::start();
 
 	// MUMOPOLIS: the installed program checks its own windows in CI.
-	if (qEnvironmentVariableIsSet("MUMOPOLIS_CHECK_DIALOGS")) {
+	const QByteArray check = qgetenv("MUMOPOLIS_CHECK_DIALOGS");
+	if (check == "1") {
 		Mumopolis::openEveryDialog(Global::get().mw);
 		std::_Exit(0);
 	}
 
 	a.setQuitOnLastWindowClosed(false);
 
-	if (!Global::get().s.audioWizardShown) {
+	// MUMOPOLIS: nobody is there to answer it in the connected dialog check.
+	if (!Global::get().s.audioWizardShown && check != "connected") {
 		auto wizard = std::make_unique< AudioWizard >(Global::get().mw);
 		wizard->exec();
 
