@@ -76,17 +76,17 @@ jobs:
             $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\client-$role"
             if ($role -eq "member") { $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw }
             # Answered beforehand: the mute cue popup would wait for a click.
-            New-Item -ItemType Directory -Force "$env:APPDATA\Mumble\Mumble" | Out-Null
+            $config = "$env:RUNNER_TEMP\settings-$role.json"
             '{"misc":{"audio_wizard_has_been_shown":true},"audio":{"mute_cue_popup_shown":true},"mumble_has_quit_normally":true,"settings_version":1}' |
-              Set-Content "$env:APPDATA\Mumble\Mumble\mumble_settings.json"
-            $run = Start-Process $mumble -ArgumentList "-m" -PassThru
+              Set-Content $config
+            $run = Start-Process $mumble -ArgumentList "-m", "-c", "`"$config`"", "--skip-settings-backup-prompt" -PassThru
             if (-not $run.WaitForExit(90000)) {
               "=== $role HUNG, all thread stacks:"
               & "$debuggers\cdb.exe" -pv -p $run.Id -y $symbols -c "~*kv 25; qd"
               $run.Kill()
             } elseif ($run.ExitCode -ne 0) {
               "=== $role exited with $($run.ExitCode), again under the debugger:"
-              & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; q" $mumble -m
+              & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; q" $mumble -m -c $config
             }
             "=== $role done: $($run.ExitCode)"
             Get-Content "$env:APPDATA\Mumble\Mumble\Console.txt" -ErrorAction SilentlyContinue |
