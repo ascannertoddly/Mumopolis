@@ -140,6 +140,9 @@ struct Tunnel {
     task: Option<AbortHandle>,
     /// Set while friends can use it.
     name: Option<String>,
+    /// What the client was last told, to tell it again.
+    state: String,
+    detail: String,
 }
 
 #[derive(Default)]
@@ -150,6 +153,8 @@ struct Joined {
     dialing: Option<AbortHandle>,
     /// This end of a tunnel, while the connection goes through one.
     bridge: Option<JoinSet<()>>,
+    /// The voice server's certificate, once the host has let us in.
+    certificate: Option<[u8; 32]>,
 }
 
 enum Role {
@@ -157,8 +162,10 @@ enum Role {
     Member(Joined),
 }
 
-/// The group that is open now.
+/// A group that is running: the one in view, or one we host behind it.
 struct Session {
+    /// Tells this run of the group apart from every other.
+    number: u64,
     group: Group,
     log: Option<Log>,
     role: Role,
@@ -176,7 +183,15 @@ pub struct Agent {
     inbox: mpsc::Sender<(u64, Message)>,
     received: mpsc::Receiver<(u64, Message)>,
     sessions: u64,
+    /// The group in view.
     session: Option<Session>,
+    /// Groups we host that are out of view. Looking at another group must not
+    /// stop a server our friends are talking on.
+    behind: Vec<Session>,
+    /// Set while working on a group out of view, whose news the client is not
+    /// shown.
+    quiet: bool,
+    hosts_started: bool,
     lookup: Option<Lookup>,
 }
 
@@ -346,11 +361,23 @@ impl Agent {
             received,
             sessions: 0,
             session: None,
+            behind: Vec::new(),
+            quiet: false,
+            hosts_started: false,
         })
     }
 
     fn emit(&self, event: Event) {
-        let _ = self.events.send(event);
+        if !self.quiet {
+            let _ = self.events.send(event);
+        }
+    }
+
+    fn inbox(&self, session: u64) -> Inbox {
+        Inbox {
+            session,
+            sender: self.inbox.clone(),
+        }
     }
 
     fn summaries(&self) -> Vec<GroupSummary> {
@@ -363,6 +390,11 @@ impl Agent {
                     .map(|l| l.state().name)
                     .unwrap_or_default(),
                 hosting: g.hosting,
+                waiting: self
+                    .behind
+                    .iter()
+                    .find(|s| s.group.id == g.id)
+                    .map_or(0, Session::waiting),
             })
             .collect()
     }
@@ -383,16 +415,24 @@ impl Agent {
                 command = commands.recv() => match command {
                     None | Some(Command::Quit {}) => break,
                     Some(command) => {
+                        let opens = matches!(
+                            command,
+                            Command::Open { .. }
+                                | Command::CreateGroup { .. }
+                                | Command::Join { .. }
+                        );
                         if let Err(error) = self.command(command).await {
                             self.emit(Event::Error { message: error.to_string() });
                         }
+                        // After the group asked for, so that it comes first.
+                        if opens {
+                            self.start_hosted().await;
+                        }
                     }
                 },
-                Some((session, message)) = self.received.recv() => {
-                    if session == self.sessions {
-                        if let Err(error) = self.message(message).await {
-                            self.emit(Event::Error { message: error.to_string() });
-                        }
+                Some((number, message)) = self.received.recv() => {
+                    if let Err(error) = self.deliver(number, message).await {
+                        self.emit(Event::Error { message: error.to_string() });
                     }
                 }
             }
@@ -401,19 +441,86 @@ impl Agent {
     }
 
     async fn close(&mut self) {
-        if let Some(session) = self.session.take() {
-            session.endpoint.close(0u8.into(), b"goodbye");
-            let _ = timeout(Duration::from_secs(1), session.endpoint.wait_idle()).await;
-            // Let go of the port before anything opens it again.
-            let mut tasks = session.tasks;
-            tasks.shutdown().await;
-            drop(session.endpoint);
-            if let Role::Host(hosting) = session.role {
-                hosting.server.stop().await;
-                hosting.outside.close().await;
+        let behind = std::mem::take(&mut self.behind);
+        for session in self.session.take().into_iter().chain(behind) {
+            shut(session).await;
+        }
+    }
+
+    /// Give up the view. A group we host keeps running behind; a connection to
+    /// someone else's ends.
+    async fn put_away(&mut self) {
+        match self.session.take() {
+            Some(session) if matches!(session.role, Role::Host(_)) => self.behind.push(session),
+            Some(session) => shut(session).await,
+            None => {}
+        }
+    }
+
+    /// Stop a group altogether, wherever it is.
+    async fn stop(&mut self, group: GroupId) {
+        if self.session.as_ref().is_some_and(|s| s.group.id == group) {
+            if let Some(session) = self.session.take() {
+                shut(session).await;
             }
         }
-        self.sessions += 1;
+        if let Some(i) = self.behind.iter().position(|s| s.group.id == group) {
+            shut(self.behind.swap_remove(i)).await;
+        }
+    }
+
+    /// News from a running group. A group out of view is brought forward,
+    /// silently, to deal with it.
+    async fn deliver(&mut self, number: u64, message: Message) -> anyhow::Result<()> {
+        if self.session.as_ref().is_some_and(|s| s.number == number) {
+            return self.message(message).await;
+        }
+        let Some(i) = self.behind.iter().position(|s| s.number == number) else {
+            // From a group that has been closed.
+            return Ok(());
+        };
+        let other = self.behind.swap_remove(i);
+        let waiting = other.waiting();
+        let view = self.session.replace(other);
+        self.quiet = true;
+        let result = self.message(message).await;
+        self.quiet = false;
+        let other = std::mem::replace(&mut self.session, view);
+        let now = other.as_ref().map(Session::waiting);
+        self.behind.extend(other);
+        // Someone asking to join is worth knowing about.
+        if now != Some(waiting) {
+            self.emit_groups();
+        }
+        result.context("in another group you host")
+    }
+
+    /// Every group this PC hosts stays up while the app runs, in view or not.
+    async fn start_hosted(&mut self) {
+        if std::mem::replace(&mut self.hosts_started, true) {
+            return;
+        }
+        for group in self.store.groups() {
+            let running = self
+                .session
+                .iter()
+                .chain(&self.behind)
+                .any(|s| s.group.id == group.id);
+            if !group.hosting || running {
+                continue;
+            }
+            let view = self.session.take();
+            self.quiet = true;
+            let started = self.start(group).await;
+            self.quiet = false;
+            self.behind
+                .extend(std::mem::replace(&mut self.session, view));
+            if let Err(error) = started {
+                self.emit(Event::Error {
+                    message: format!("a group you host did not start: {error}"),
+                });
+            }
+        }
     }
 
     async fn command(&mut self, command: Command) -> anyhow::Result<()> {
@@ -435,7 +542,7 @@ impl Agent {
                     joining: None,
                 };
                 self.store.save_group(&group)?;
-                let opened = self.open(group).await;
+                let opened = self.switch_to(group).await;
                 // Listed even if it could not start, so it can be removed.
                 self.emit_groups();
                 opened
@@ -463,7 +570,7 @@ impl Agent {
                         self.store.save_group(&known)?;
                         self.store
                             .set_host_tunnel(&known.id, invite.tunnel.as_deref())?;
-                        let opened = self.open(known).await;
+                        let opened = self.switch_to(known).await;
                         self.emit_groups();
                         return opened;
                     }
@@ -482,21 +589,18 @@ impl Agent {
                 self.store.save_group(&group)?;
                 self.store
                     .set_host_tunnel(&group.id, invite.tunnel.as_deref())?;
-                let opened = self.open(group).await;
+                let opened = self.switch_to(group).await;
                 self.emit_groups();
                 opened
             }
             Command::Open { group } => {
-                let group = self.store.group(&id(&group)?)?;
-                let opened = self.open(group).await;
+                let opened = self.open(id(&group)?).await;
                 self.emit_groups();
                 opened
             }
             Command::Leave { group } => {
                 let group: GroupId = id(&group)?;
-                if self.session.as_ref().is_some_and(|s| s.group.id == group) {
-                    self.close().await;
-                }
+                self.stop(group).await;
                 self.store.delete_group(&group)?;
                 self.emit_groups();
                 Ok(())
@@ -526,8 +630,11 @@ impl Agent {
 
     /// The socket, how others might reach it, and a second handle on it to
     /// send from the same port.
-    async fn listen(&self) -> anyhow::Result<(Endpoint, Outside, std::net::UdpSocket)> {
-        let port = self.store.port()?;
+    async fn listen(
+        &self,
+        group: &GroupId,
+    ) -> anyhow::Result<(Endpoint, Outside, std::net::UdpSocket)> {
+        let port = self.store.group_port(group)?;
         let socket = bind_remembered(port).await?;
         let port = socket.local_addr()?.port();
         socket.set_nonblocking(true)?;
@@ -581,10 +688,7 @@ impl Agent {
     /// Connect to our own outside address. Many routers do not allow that
     /// from inside, so only success means anything.
     fn test_front_door(&mut self) {
-        let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
-        };
+        let sender = self.inbox.clone();
         let me = self.identity.device_id();
         let identity = self.identity.clone();
         let Some(session) = &mut self.session else {
@@ -592,6 +696,10 @@ impl Agent {
         };
         let Role::Host(hosting) = &session.role else {
             return;
+        };
+        let inbox = Inbox {
+            session: session.number,
+            sender,
         };
         let Some(address) = hosting.outside.front_door() else {
             return;
@@ -640,12 +748,75 @@ impl Agent {
         Ok(())
     }
 
-    async fn open(&mut self, group: Group) -> anyhow::Result<()> {
-        self.close().await;
-        let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
-        };
+    /// Bring a group into view. One that is already running is left running.
+    async fn open(&mut self, group: GroupId) -> anyhow::Result<()> {
+        if self.session.as_ref().is_some_and(|s| s.group.id == group) {
+            return self.show_again().await;
+        }
+        let stored = self.store.group(&group)?;
+        self.put_away().await;
+        if let Some(i) = self.behind.iter().position(|s| s.group.id == group) {
+            self.session = Some(self.behind.swap_remove(i));
+            return self.show_again().await;
+        }
+        self.start(stored).await
+    }
+
+    /// Bring a new group into view, or one whose way in has changed.
+    async fn switch_to(&mut self, group: Group) -> anyhow::Result<()> {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.group.id == group.id)
+        {
+            self.stop(group.id).await;
+        }
+        self.put_away().await;
+        self.start(group).await
+    }
+
+    /// Tell the client about the running group in view, so that it can connect
+    /// to its voice again.
+    async fn show_again(&mut self) -> anyhow::Result<()> {
+        let session = self.session.as_ref().context("no group is open")?;
+        self.emit_group();
+        match &session.role {
+            Role::Host(hosting) => {
+                self.emit_voice(&hosting.server.certificate)?;
+                self.emit_network();
+                self.emit(Event::Tunnel {
+                    state: hosting.tunnel.state.clone(),
+                    detail: hosting.tunnel.detail.clone(),
+                });
+                self.tell_admins();
+                Ok(())
+            }
+            Role::Member(joined) => match (&joined.host, joined.certificate) {
+                (Some(_), Some(certificate)) => {
+                    self.emit_voice(&certificate)?;
+                    self.emit_pending(session.group.id, &joined.pending);
+                    Ok(())
+                }
+                // Still waiting to be let in.
+                (Some(_), None) => {
+                    let code = invite::comparison_code(
+                        &session.group.id,
+                        &self.identity.person_id(),
+                        &self.identity.device_id(),
+                    );
+                    self.emit(Event::Waiting { code });
+                    Ok(())
+                }
+                (None, _) => self.retry().await,
+            },
+        }
+    }
+
+    /// Start running a group, in view.
+    async fn start(&mut self, group: Group) -> anyhow::Result<()> {
+        self.sessions += 1;
+        let number = self.sessions;
+        let inbox = self.inbox(number);
         let log = if group.ops.is_empty() {
             None
         } else {
@@ -662,7 +833,7 @@ impl Agent {
                 .context("this PC has no voice server program")?;
             let dir = self.store.group_dir(&group.id);
             let server = Server::start(&program, &dir, &group.server_password).await?;
-            let (endpoint, outside, spare) = self.listen().await?;
+            let (endpoint, outside, spare) = self.listen(&group.id).await?;
             tasks.spawn(accept(
                 endpoint.clone(),
                 self.identity.device_cert(),
@@ -705,6 +876,7 @@ impl Agent {
             (Role::Member(Joined::default()), endpoint)
         };
         self.session = Some(Session {
+            number,
             group,
             log,
             role,
@@ -951,7 +1123,7 @@ impl Agent {
                     let device = peer.device.device;
                     session.group.invites.retain(|i| i.used_by != Some(device));
                     let inbox = Inbox {
-                        session: self.sessions,
+                        session: session.number,
                         sender: self.inbox.clone(),
                     };
                     let welcome = welcome(&session.group, hosting);
@@ -1112,11 +1284,12 @@ impl Agent {
         send: SendStream,
         recv: RecvStream,
     ) -> anyhow::Result<()> {
-        let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
-        };
+        let sender = self.inbox.clone();
         let session = self.session.as_mut().context("no group is open")?;
+        let inbox = Inbox {
+            session: session.number,
+            sender,
+        };
         let (Role::Host(hosting), Some(log)) = (&mut session.role, &session.log) else {
             return Ok(());
         };
@@ -1269,12 +1442,13 @@ impl Agent {
     }
 
     fn reconnect(&mut self, delay: Duration) {
-        let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
-        };
+        let sender = self.inbox.clone();
         let Some(session) = &mut self.session else {
             return;
+        };
+        let inbox = Inbox {
+            session: session.number,
+            sender,
         };
         let group = &session.group;
         let target = Target {
@@ -1390,7 +1564,15 @@ impl Agent {
         }
     }
 
-    fn emit_tunnel(&self, state: &str, detail: &str) {
+    fn emit_tunnel(&mut self, state: &str, detail: &str) {
+        if let Some(Session {
+            role: Role::Host(hosting),
+            ..
+        }) = &mut self.session
+        {
+            state.clone_into(&mut hosting.tunnel.state);
+            detail.clone_into(&mut hosting.tunnel.detail);
+        }
         self.emit(Event::Tunnel {
             state: state.to_owned(),
             detail: detail.to_owned(),
@@ -1399,11 +1581,12 @@ impl Agent {
 
     /// CON-9: the Cloudflare tunnel of the group we host.
     fn set_tunnel(&mut self, on: bool, install: bool) -> anyhow::Result<()> {
-        let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
-        };
+        let sender = self.inbox.clone();
         let session = self.session.as_mut().context("open a group first")?;
+        let inbox = Inbox {
+            session: session.number,
+            sender,
+        };
         let Role::Host(hosting) = &mut session.role else {
             bail!("only the PC that hosts the group can use a tunnel");
         };
@@ -1489,9 +1672,11 @@ impl Agent {
         mut recv: RecvStream,
         bridge: Option<JoinSet<()>>,
     ) -> anyhow::Result<()> {
+        let sender = self.inbox.clone();
+        let number = self.session.as_ref().context("no group is open")?.number;
         let inbox = Inbox {
-            session: self.sessions,
-            sender: self.inbox.clone(),
+            session: number,
+            sender,
         };
         let session = self.session.as_mut().context("no group is open")?;
         let Role::Member(joined) = &mut session.role else {
@@ -1499,6 +1684,7 @@ impl Agent {
         };
         joined.host = Some((connection, writer(&mut session.tasks, send)));
         joined.bridge = bridge;
+        joined.certificate = None;
         session.tasks.spawn(async move {
             while let Ok(message) = read_frame(&mut recv, wire::MAX_MEMBER_FRAME).await {
                 if !inbox.send(Message::FromHost(message)).await {
@@ -1521,6 +1707,7 @@ impl Agent {
             connection.close(0u8.into(), b"goodbye");
         }
         joined.pending.clear();
+        joined.certificate = None;
         session.upstream.send_replace(Upstream::Offline);
         self.emit(Event::Offline {
             reason: reason.to_owned(),
@@ -1586,6 +1773,7 @@ impl Agent {
                 session.group.ops = log.ops();
                 session.group.joining = None;
                 session.group.server_password = server_password;
+                joined.certificate = Some(server_certificate);
                 // Keep the address that worked, whatever else the host lists.
                 // One through a tunnel is only this PC's end of it.
                 let worked = joined.bridge.is_none().then(|| connection.remote_address());
@@ -1641,6 +1829,33 @@ impl Agent {
         self.emit(Event::Removed {});
         self.emit_groups();
         Ok(())
+    }
+}
+
+impl Session {
+    /// How many people are waiting for the host to let them in.
+    fn waiting(&self) -> u32 {
+        match &self.role {
+            Role::Host(hosting) => {
+                let pending = hosting.peers.values().filter(|p| p.pending.is_some());
+                u32::try_from(pending.count()).unwrap_or(u32::MAX)
+            }
+            Role::Member(_) => 0,
+        }
+    }
+}
+
+/// End a running group.
+async fn shut(session: Session) {
+    session.endpoint.close(0u8.into(), b"goodbye");
+    let _ = timeout(Duration::from_secs(1), session.endpoint.wait_idle()).await;
+    // Let go of the port before anything opens it again.
+    let mut tasks = session.tasks;
+    tasks.shutdown().await;
+    drop(session.endpoint);
+    if let Role::Host(hosting) = session.role {
+        hosting.server.stop().await;
+        hosting.outside.close().await;
     }
 }
 

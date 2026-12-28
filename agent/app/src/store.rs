@@ -144,6 +144,30 @@ impl Store {
         Ok(port)
     }
 
+    /// The port a hosted group listens on, kept from run to run. The first
+    /// group gets this PC's port; each further one gets its own, so that they
+    /// can all run at once (HST-12).
+    pub fn group_port(&self, id: &GroupId) -> anyhow::Result<u16> {
+        let read = |dir: PathBuf| fs::read_to_string(dir.join("port")).ok()?.parse().ok();
+        if let Some(port) = read(self.group_dir(id)) {
+            return Ok(port);
+        }
+        let main = self.port()?;
+        let taken = self
+            .groups()
+            .iter()
+            .any(|g| g.id != *id && read(self.group_dir(&g.id)) == Some(main));
+        let port = if taken {
+            20_000 + u16::from_be_bytes(crypto::random()) % 20_000
+        } else {
+            main
+        };
+        let dir = self.group_dir(id);
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("port"), port.to_string())?;
+        Ok(port)
+    }
+
     pub fn group_dir(&self, id: &GroupId) -> PathBuf {
         self.dir.join("groups").join(hex::encode(id))
     }

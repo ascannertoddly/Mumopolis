@@ -113,6 +113,20 @@ impl Node {
         .await
     }
 
+    /// The ID and size of the group named, once it is in view.
+    async fn group(&mut self, wanted: &str) -> (String, usize) {
+        self.until(wanted, |e| match e {
+            Event::Group {
+                group,
+                name,
+                members,
+                ..
+            } if name == wanted => Some((group, members.len())),
+            _ => None,
+        })
+        .await
+    }
+
     async fn chat(&mut self) -> (String, String) {
         self.until("chat", |e| match e {
             Event::Chat { name, text, .. } => Some((name, text)),
@@ -212,6 +226,15 @@ impl Mumble {
         client.write(AUTHENTICATE, &authenticate).await;
         client.expect(SERVER_SYNC).await;
         client
+    }
+
+    /// The server still answers on this connection.
+    async fn still_there(&mut self) {
+        const PING: u16 = 3;
+        self.write(PING, &[]).await;
+        timeout(Duration::from_secs(10), self.expect(PING))
+            .await
+            .expect("the voice connection was lost");
     }
 
     async fn write(&mut self, kind: u16, body: &[u8]) {
@@ -657,6 +680,112 @@ async fn con12_a_member_finds_a_host_that_moved() {
     bob.send(Command::Open { group }).await;
     let voice = bob.voice().await;
     talk(&mut ann, &mut bob, &voice, "found you").await;
+
+    ann.stop().await;
+    bob.stop().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// HST-12: looking at another group, or choosing the same one again, leaves a
+/// hosted group and everyone in it alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hst12_a_hosted_group_stays_up_while_its_host_looks_elsewhere() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-hosted-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut ann = start(root.join("ann"), &server);
+    let mut bob = start(root.join("bob"), &server);
+
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let (first, _) = ann.group("Raid night").await;
+    let ann_voice = ann.voice().await;
+    let link = ann.invite().await;
+    let bob_voice = let_in(&mut ann, &mut bob, link).await;
+    let mut talking = Mumble::login(&bob_voice, "Bob").await;
+    let link = ann.invite().await;
+
+    // Choosing the group again only connects to it again.
+    ann.send(Command::Open {
+        group: first.clone(),
+    })
+    .await;
+    assert_eq!(ann.voice().await.address, ann_voice.address);
+    talking.still_there().await;
+    bob.send(Command::Open {
+        group: first.clone(),
+    })
+    .await;
+    assert_eq!(bob.voice().await.address, bob_voice.address);
+
+    // A second group of her own, while Bob stays in the first.
+    ann.send(Command::CreateGroup {
+        group_name: "Book club".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let (second, _) = ann.group("Book club").await;
+    assert_ne!(ann.voice().await.address, ann_voice.address);
+    talking.still_there().await;
+
+    // Someone asking to join the group out of view is pointed out.
+    let mut carl = start(root.join("carl"), &server);
+    carl.send(Command::Join {
+        link,
+        my_name: "Carl".into(),
+    })
+    .await;
+    ann.until("someone waiting", |e| match e {
+        Event::Groups { groups, .. } => groups
+            .iter()
+            .any(|g| g.group == first && g.waiting == 1)
+            .then_some(()),
+        _ => None,
+    })
+    .await;
+
+    // Back to the first: the same server, and Carl still waiting.
+    ann.send(Command::Open {
+        group: first.clone(),
+    })
+    .await;
+    assert_eq!(ann.voice().await.address, ann_voice.address);
+    let request = ann
+        .until("Carl", |e| match e {
+            Event::Pending { mut people } if !people.is_empty() => Some(people.remove(0)),
+            _ => None,
+        })
+        .await;
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    carl.voice().await;
+    talking.still_there().await;
+    while let Ok(event) = bob.events.try_recv() {
+        assert!(
+            !matches!(event, Event::Offline { .. } | Event::Connecting {}),
+            "Bob was dropped"
+        );
+    }
+
+    // After a restart, opening one group brings up the other too.
+    carl.stop().await;
+    let ann_dir = ann.stop().await;
+    bob.until("losing the host", |e| {
+        matches!(e, Event::Offline { .. }).then_some(())
+    })
+    .await;
+    let ann = start(ann_dir, &server);
+    ann.send(Command::Open { group: second }).await;
+    let bob_voice = bob.voice().await;
+    Mumble::login(&bob_voice, "Bob").await.still_there().await;
 
     ann.stop().await;
     bob.stop().await;

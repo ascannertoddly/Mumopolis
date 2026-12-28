@@ -59,6 +59,8 @@ pub struct GroupSummary {
     pub group: String,
     pub name: String,
     pub hosting: bool,
+    /// People waiting to be let into a group we host that is out of view.
+    pub waiting: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
