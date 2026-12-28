@@ -47,10 +47,10 @@ namespace {
 
 Panel::Panel(Controller *controller, QWidget *parent)
 	: QDockWidget(tr("Mumopolis"), parent), m_controller(controller), m_groups(new QComboBox),
-	  m_remove(new QPushButton(tr("Remove group"))), m_status(new QLabel), m_tunnel(new QWidget),
-	  m_tunnelStatus(new QLabel), m_tunnelButton(new QPushButton), m_members(new QListWidget), m_requests(new QWidget),
-	  m_pending(new QListWidget), m_invite(new QPushButton(tr("Invite a friend"))), m_chat(new QPlainTextEdit),
-	  m_line(new QLineEdit) {
+	  m_remove(new QPushButton(tr("Remove group"))), m_connect(new QPushButton(tr("Connect"))), m_status(new QLabel),
+	  m_tunnel(new QWidget), m_tunnelStatus(new QLabel), m_tunnelButton(new QPushButton), m_members(new QListWidget),
+	  m_requests(new QWidget), m_pending(new QListWidget), m_invite(new QPushButton(tr("Invite a friend"))),
+	  m_chat(new QPlainTextEdit), m_line(new QLineEdit) {
 	setObjectName(QLatin1String("qdwMumopolis"));
 	setFeatures(QDockWidget::DockWidgetMovable);
 
@@ -62,6 +62,8 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	top->addWidget(m_groups, 1);
 	top->addWidget(add);
 	layout->addLayout(top);
+	m_connect->setEnabled(false);
+	layout->addWidget(m_connect);
 
 	m_status->setWordWrap(true);
 	m_status->setTextFormat(Qt::PlainText);
@@ -126,17 +128,26 @@ Panel::Panel(Controller *controller, QWidget *parent)
 
 	connect(again, &QPushButton::clicked, this,
 			[this]() { m_controller->send({ { QLatin1String("cmd"), QLatin1String("retry") } }); });
+	connect(m_connect, &QPushButton::clicked, this, &Panel::connectOrDisconnect);
 	connect(m_remove, &QPushButton::clicked, this, &Panel::removeGroup);
 	connect(m_tunnelButton, &QPushButton::clicked, this, [this]() {
 		m_tunnelWanted = m_tunnelTurnsOn;
 		sendTunnel(m_tunnelTurnsOn, false);
 	});
 	connect(add, &QPushButton::clicked, this, [this]() { m_controller->setUp(QString()); });
-	connect(m_groups, &QComboBox::activated, this, [this](int index) {
-		clearGroup();
+	connect(m_groups, &QComboBox::activated, this, [this]() {
+		// Another group: stop talking in the last one. Its server, if this PC
+		// hosts it, runs on.
+		if (chosenGroup() != m_controller->voiceGroup()) {
+			m_controller->leaveVoice();
+		}
+		if (chosenGroup() != m_shown) {
+			clearGroup();
+		}
 		m_remove->setEnabled(true);
-		m_controller->send({ { QLatin1String("cmd"), QLatin1String("open") },
-							 { QLatin1String("group"), m_groups->itemData(index).toString() } });
+		m_connect->setEnabled(true);
+		m_controller->send(
+			{ { QLatin1String("cmd"), QLatin1String("open") }, { QLatin1String("group"), chosenGroup() } });
 	});
 	connect(approve, &QPushButton::clicked, this, [this]() { answer("approve"); });
 	connect(refuse, &QPushButton::clicked, this, [this]() { answer("refuse"); });
@@ -146,12 +157,39 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	connect(m_line, &QLineEdit::returnPressed, this, &Panel::sendChat);
 }
 
+QString Panel::chosenGroup() const {
+	return m_groups->currentData().toString();
+}
+
+void Panel::connectOrDisconnect() {
+	if (m_voice) {
+		m_controller->leaveVoice();
+		setStatus(m_hosting ? tr("You left voice. Your group keeps running for your friends. Choose Connect to "
+								 "come back.")
+							: tr("You left voice. Choose Connect to come back."));
+	} else {
+		m_controller->send(
+			{ { QLatin1String("cmd"), QLatin1String("open") }, { QLatin1String("group"), chosenGroup() } });
+	}
+}
+
+void Panel::setVoice(bool connected) {
+	m_voice = connected;
+	m_connect->setText(connected ? tr("Disconnect") : tr("Connect"));
+}
+
 void Panel::setGroups(const QJsonArray &groups, const QString &open) {
+	bool waiting = false;
 	m_groups->clear();
 	for (const QJsonValue &value : groups) {
 		const QJsonObject group = value.toObject();
-		m_groups->addItem(field(group, "name").isEmpty() ? tr("Waiting to join") : field(group, "name"),
-						  field(group, "group"));
+		QString label           = field(group, "name").isEmpty() ? tr("Waiting to join") : field(group, "name");
+		const int asking        = group.value(QLatin1String("waiting")).toInt();
+		if (asking > 0) {
+			label += tr(" (%1 waiting)").arg(asking);
+			waiting = true;
+		}
+		m_groups->addItem(label, field(group, "group"));
 		m_groups->setItemData(m_groups->count() - 1, group.value(QLatin1String("hosting")).toBool(), HostingRole);
 	}
 	const int index = m_groups->findData(open);
@@ -160,7 +198,13 @@ void Panel::setGroups(const QJsonArray &groups, const QString &open) {
 		clearGroup();
 	}
 	m_remove->setEnabled(index >= 0);
+	m_connect->setEnabled(index >= 0);
 	m_groups->setPlaceholderText(groups.isEmpty() ? tr("No groups yet") : tr("Choose a group"));
+	// Someone is asking to join a group that is out of view.
+	if (waiting) {
+		show();
+		QApplication::alert(window());
+	}
 }
 
 void Panel::removeGroup() {
@@ -190,8 +234,10 @@ void Panel::setGroup(const QJsonObject &group) {
 	m_groups->setItemText(index, field(group, "name"));
 	m_groups->setItemData(index, group.value(QLatin1String("hosting")).toBool(), HostingRole);
 	m_remove->setEnabled(true);
+	m_connect->setEnabled(true);
 	m_groups->setCurrentIndex(index);
 
+	m_shown   = id;
 	m_me      = field(group, "me");
 	m_hosting = group.value(QLatin1String("hosting")).toBool();
 	m_members->clear();
@@ -217,6 +263,7 @@ void Panel::setGroup(const QJsonObject &group) {
 }
 
 void Panel::clearGroup() {
+	m_shown.clear();
 	m_members->clear();
 	m_pending->clear();
 	m_requests->hide();

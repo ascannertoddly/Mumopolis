@@ -60,7 +60,7 @@ that builds it.
 | A9 | The base is Mumble's 1.6.x branch (commit in `docs/upstream-changes.md`), not the 1.5.x stable releases. | 1.6 reworks the server database, which the fork would otherwise have to move to later. It was at release candidate 2 when imported. |
 | A10 | Agent TLS uses the aws-lc-rs library with post-quantum key exchange preferred. | It is rustls's supported default; the older `ring` provider is deprecated there. |
 | A11 | The client and agent talk over the agent's standard input and output until the background mode arrives (ARC-5). | Only the client that started the agent can reach it, with no pipe permissions or tokens to get wrong. |
-| A12 | In M1 only the hosting PC creates invites, and one group is open at a time. | Both are lifted with host records (M3) and several hosted servers (M4). |
+| A12 | In M1 only the hosting PC creates invites, and one group is in view at a time. Groups this PC hosts keep running while the app does (A25). | Invites by others come with host records (M3). |
 | A13 | If two admins remove each other while apart, the longer-standing one wins. | Otherwise a removed admin could remove others by building on an old copy of the group. |
 | A14 | The voice setup is stored as admin-signed changes in the group log, not as copies of the host's database. | A host that is not a member or not an admin cannot alter it, and changes made while apart merge instead of being dropped. It needs the client to send room and permission changes to its agent. |
 | A15 | Lending to friends is on by default; friends of friends is off. | The request asks for a setting that can be turned off; strangers are a bigger step. |
@@ -73,3 +73,4 @@ that builds it.
 | A22 | A named tunnel with the person's own token (CON-9, SEC-17) is not in M1. | It needs a Cloudflare account and a domain. The quick tunnel needs neither, and its changing address is found through the lookup network. |
 | A23 | Hole punching is coordinated through the lookup network alone, not through a member both can reach (CON-2). | Members do not connect to each other yet, and this works with nobody else online. |
 | A24 | A member who was away while someone was removed, and whose host has also moved since, needs a new invite. | The place of the host's address record follows the group key (CON-13), which that member does not have yet. |
+| A25 | A PC that hosts several groups gives each its own port, the first one keeping the PC's port (HST-12, CON-3). | Sharing one port needs the agent to tell groups apart during the handshake. It can come with the hosting work in M3. |

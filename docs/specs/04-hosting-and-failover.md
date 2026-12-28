@@ -65,7 +65,9 @@ M0 and replace the estimate.
 - **HST-12** A group may run several voice servers. A PC may host for several
   groups at once, including groups its owner is not in (spec 09). Each server
   is its own process with its own database and local port. All share the PC's
-  one outside port (CON-3), and the agent keeps their members and keys apart.
+  one outside port (CON-3; until that is built, each group has its own, A25),
+  and the agent keeps their members and keys apart. A hosted group keeps
+  running while its host disconnects from voice or looks at another group.
 - **HST-15** The owner can set the most upload and the most servers this PC
   gives to hosting. A candidate advertises what it has left, and HST-4 uses that
   figure, not its total. Two groups that pick the same PC at once are settled by

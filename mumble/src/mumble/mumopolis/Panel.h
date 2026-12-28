@@ -30,6 +30,8 @@ public:
 	void clearGroup();
 	void setStatus(const QString &text);
 	void setConnected();
+	/// Whether the client is connected to the voice server.
+	void setVoice(bool connected);
 	void setPending(const QJsonArray &people);
 	/// The hosted group's Cloudflare tunnel, as the agent reports it (CON-9).
 	void setTunnel(const QString &state, const QString &detail);
@@ -42,12 +44,15 @@ private:
 	void answer(const char *command);
 	void sendChat();
 	void removeGroup();
+	void connectOrDisconnect();
+	QString chosenGroup() const;
 	void askToInstallTunnel();
 	void sendTunnel(bool on, bool install);
 
 	Controller *m_controller;
 	QComboBox *m_groups;
 	QPushButton *m_remove;
+	QPushButton *m_connect;
 	QLabel *m_status;
 	QWidget *m_tunnel;
 	QLabel *m_tunnelStatus;
@@ -59,6 +64,9 @@ private:
 	QPlainTextEdit *m_chat;
 	QLineEdit *m_line;
 	QString m_me;
+	/// The group whose members are listed.
+	QString m_shown;
+	bool m_voice = false;
 	QString m_tunnelState;
 	/// Whether the tunnel button turns the tunnel on.
 	bool m_tunnelTurnsOn = true;

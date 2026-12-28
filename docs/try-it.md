@@ -34,6 +34,10 @@ two PCs find a way through both routers. Keep both apps open.
 
 Then talk, and type in the Mumopolis panel.
 
+**Disconnect** leaves voice and **Connect** comes back. On the host's PC the
+group keeps running for everyone else, also while the host looks at another
+group, for as long as Mumopolis is open. Closing Mumopolis stops it.
+
 ## If your friend cannot get in
 
 On the host, choose **Turn on Cloudflare tunnel**. The first time, it offers to
@@ -44,6 +48,9 @@ on, send your friend a **new** invite.
 
 - Join with no port forwarded in either router.
 - Join with the tunnel on.
+- With a friend connected, have the host choose **Disconnect**, then
+  **Connect**, then switch to another group and back. The friend should stay in
+  throughout.
 - After you have joined, restart the host's router or turn the tunnel off and
   on. Your friend should get back in without a new invite. This can take a few
   minutes.

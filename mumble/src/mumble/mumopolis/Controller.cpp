@@ -133,6 +133,12 @@ void askToForget() {
 	}
 }
 
+void voiceDisconnected() {
+	if (running) {
+		running->showVoice(false);
+	}
+}
+
 void openInvite(const QString &link) {
 	if (running) {
 		running->setUp(link);
@@ -186,6 +192,7 @@ bool certificateMatches(const QByteArray &der) {
 
 Controller::Controller(MainWindow *window) : QObject(window), m_window(window), m_panel(new Panel(this, window)) {
 	window->addDockWidget(Qt::RightDockWidgetArea, m_panel);
+	connect(window, &MainWindow::serverSynchronized, this, [this]() { showVoice(true); });
 	connect(&m_agent, &QProcess::readyReadStandardOutput, this, &Controller::readEvents);
 	connect(&m_agent, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
 		if (!m_stopping) {
@@ -209,6 +216,14 @@ Controller::~Controller() {
 		m_agent.kill();
 		m_agent.waitForFinished(1000);
 	}
+}
+
+void Controller::leaveVoice() {
+	m_window->on_qaServerDisconnect_triggered();
+}
+
+void Controller::showVoice(bool connected) {
+	m_panel->setVoice(connected);
 }
 
 void Controller::start(const QString &invite) {
@@ -241,6 +256,7 @@ void Controller::setUp(const QString &invite) {
 		command.insert(QLatin1String("cmd"), QLatin1String("create_group"));
 		command.insert(QLatin1String("group_name"), dialog.groupName());
 	}
+	leaveVoice();
 	m_panel->clearGroup();
 	send(command);
 }
@@ -304,6 +320,7 @@ void Controller::handle(const QJsonObject &event) {
 				m_myName = member.toObject().value(QLatin1String("name")).toString();
 			}
 		}
+		m_openGroup = event.value(QLatin1String("group")).toString();
 		m_panel->setGroup(event);
 	} else if (kind == QLatin1String("voice")) {
 		connectVoice(event);
@@ -356,14 +373,26 @@ void Controller::checkDialogsConnected() {
 
 void Controller::connectVoice(const QJsonObject &event) {
 	const unsigned short port = static_cast< unsigned short >(event.value(QLatin1String("port")).toInt());
+	const QString address     = event.value(QLatin1String("address")).toString();
+	m_voiceGroup              = m_openGroup;
+	// Choosing the group already being talked in changes nothing.
+	if (Global::get().uiSession != 0 && Global::get().sh) {
+		QString host, user, password;
+		unsigned short current = 0;
+		Global::get().sh->getConnectionInfo(host, current, user, password);
+		if (host == address && current == port) {
+			m_panel->setConnected();
+			m_panel->setVoice(true);
+			return;
+		}
+	}
 	{
 		QMutexLocker lock(&pinLock);
 		pinnedPort   = port;
 		pinnedDigest = QByteArray::fromHex(event.value(QLatin1String("server_certificate")).toString().toLatin1());
 	}
 	m_panel->setConnected();
-	m_window->connectMumopolis(event.value(QLatin1String("address")).toString(), port, serverName(m_myName),
-							   event.value(QLatin1String("password")).toString());
+	m_window->connectMumopolis(address, port, serverName(m_myName), event.value(QLatin1String("password")).toString());
 }
 
 } // namespace Mumopolis

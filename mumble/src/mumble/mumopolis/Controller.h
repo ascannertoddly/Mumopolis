@@ -31,6 +31,9 @@ bool certificateMatches(const QByteArray &der);
 /// The link holds a secret, so it must not be logged.
 void openInvite(const QString &link);
 
+/// The client has left the voice server, for whatever reason.
+void voiceDisconnected();
+
 /// INS-4: for the uninstaller. Ask whether to delete this user's keys and
 /// groups, and do so only on a yes.
 void askToForget();
@@ -57,6 +60,12 @@ public:
 	void send(const QJsonObject &command);
 	/// Show the dialog to create or join a group.
 	void setUp(const QString &invite);
+	/// Stop talking. The group itself carries on, and a hosted one keeps
+	/// running for the others.
+	void leaveVoice();
+	void showVoice(bool connected);
+	/// The group whose voice the client is connected to, or was last.
+	const QString &voiceGroup() const { return m_voiceGroup; }
 
 private:
 	void readEvents();
@@ -69,6 +78,9 @@ private:
 	QProcess m_agent;
 	/// The name this person has in the open group.
 	QString m_myName;
+	/// The group in view, and the one the last voice connection was for.
+	QString m_openGroup;
+	QString m_voiceGroup;
 	QString m_pendingInvite;
 	bool m_stopping = false;
 };
