@@ -25,6 +25,7 @@
 #include <QtCore/QTimer>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QListWidget>
+#include <QtWidgets/QMessageBox>
 
 #include <cstdlib>
 
@@ -110,6 +111,25 @@ void endCheck(int code) {
 	Global::get().s.mumbleQuitNormally = true;
 	Global::get().s.save();
 	std::_Exit(code);
+}
+
+void askToForget() {
+	QDir data(dataDirectory());
+	if (!data.exists()) {
+		return;
+	}
+	QMessageBox box(QMessageBox::Question, Controller::tr("Uninstall Mumopolis"),
+					Controller::tr("Also delete your Mumopolis keys and groups from this PC?\n\n"
+								   "Keep them if you plan to install Mumopolis again. Without them, your friends "
+								   "have to invite you again."),
+					QMessageBox::Yes | QMessageBox::No);
+	box.setDefaultButton(QMessageBox::No);
+	// The installer's own window would otherwise cover the question.
+	box.setWindowFlag(Qt::WindowStaysOnTopHint);
+	if (box.exec() == QMessageBox::Yes) {
+		data.removeRecursively();
+		QSettings().remove(QLatin1String("mumopolis"));
+	}
 }
 
 void openInvite(const QString &link) {

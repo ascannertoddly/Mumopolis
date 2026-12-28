@@ -6,7 +6,8 @@
 set(MUMBLE_RC "${CMAKE_CURRENT_BINARY_DIR}/mumble.rc")
 set(MUMBLE_PLIST "${CMAKE_CURRENT_BINARY_DIR}/mumble.plist")
 
-set(MUMBLE_ICON "${CMAKE_SOURCE_DIR}/icons/mumble.ico")
+# MUMOPOLIS: our icon (VOI-7).
+set(MUMBLE_ICON "${CMAKE_SOURCE_DIR}/icons/mumopolis.ico")
 set(MUMBLE_ICNS "${CMAKE_SOURCE_DIR}/icons/mumble.icns")
 
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/mumble.rc.in" "${MUMBLE_RC}")

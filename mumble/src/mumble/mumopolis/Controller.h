@@ -31,6 +31,10 @@ bool certificateMatches(const QByteArray &der);
 /// The link holds a secret, so it must not be logged.
 void openInvite(const QString &link);
 
+/// INS-4: for the uninstaller. Ask whether to delete this user's keys and
+/// groups, and do so only on a yes.
+void askToForget();
+
 /// For CI: open the Settings, audio wizard and About windows, and go through
 /// every Settings page. A crash is the failure.
 void openEveryDialog(MainWindow *window);

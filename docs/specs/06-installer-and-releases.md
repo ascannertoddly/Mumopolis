@@ -8,6 +8,8 @@
   create a group or paste an invite; connection check (router port, reachable,
   what to do if not); background and start-with-Windows choice; a plain summary
   of what others can see.
+  The avatar step arrives with avatars (M2) and the background choices with
+  the background mode (M3). The connection check is in the group panel (A20).
 - **INS-4** Uninstall removes programs, firewall rules, router mappings and
   autostart, and asks before deleting keys and history.
 - **INS-5** Installers are unsigned for now (D8). The download page shows the

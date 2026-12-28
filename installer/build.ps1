@@ -39,7 +39,8 @@ if ($LASTEXITCODE -ne 0) { throw "could not add the firewall extension" }
 
 $msi = "$out/Mumopolis-$Version-x64.msi"
 wix build "$PSScriptRoot/mumopolis.wxs" -arch x64 -ext WixToolset.Firewall.wixext `
-  -d "Version=$Version" -d "Stage=$stage" -o $msi
+  -d "Version=$Version" -d "Stage=$stage" `
+  -d "Icon=$root/mumble/icons/mumopolis.ico" -o $msi
 if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
 
 # INS-5: the download page shows this.

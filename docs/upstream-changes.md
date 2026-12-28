@@ -19,6 +19,8 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/MainWindow.cpp` | Hide Connect, favourites, certificate wizard and version check; open invite links | VOI-6, INV-1 |
 | `src/mumble/SocketRPC.cpp` | Pass `mumopolis://` links to the running app | INV-1 |
 | `src/mumble/About.cpp`, `main.cpp` | Our name, crediting Mumble | VOI-7 |
+| `src/mumble/main.cpp` | `--mumopolis-uninstall` asks whether to delete keys and groups | INS-4 |
+| `src/mumble/mumble.qrc`, `CMakeLists.txt`, `mumble.rc.in`; new `icons/mumopolis.*` | Our icon and program name | VOI-7 |
 | `src/mumble/PipeWire.cpp` | No abort when sound is stopped as soon as it starts | QA |
 | `src/mumble/AudioConfigDialog.cpp` | No crash in Settings when there is no audio system | VOI-3 |
 | `src/mumble/main.cpp` | `MUMOPOLIS_CHECK_DIALOGS` opens every dialog and exits, for CI | QA |

@@ -148,8 +148,27 @@ jobs:
           taskkill /t /f /pid $hosting.Id
           Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS, Env:MUMOPOLIS_CHECK_INVITE, Env:MUMOPOLIS_DATA
           & "$debuggers\gflags.exe" /p /disable mumble.exe
-          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          # Uninstall as a person would and answer yes to the question (INS-4).
+          $data = "$env:APPDATA\Mumble\Mumble\mumopolis"
+          if (-not (Test-Path $data)) { throw "no data folder to delete" }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qb" -PassThru
+          $named = {
+            param($from, $name)
+            $from.FindFirst("Descendants", [System.Windows.Automation.PropertyCondition]::new(
+              [System.Windows.Automation.AutomationElement]::NameProperty, $name))
+          }
+          foreach ($i in 1..90) {
+            $window = & $named ([System.Windows.Automation.AutomationElement]::RootElement) "Uninstall Mumopolis"
+            $yes = if ($window) { & $named $window "Yes" }
+            if ($yes) { break }
+            Start-Sleep 1
+          }
+          if (-not $yes) { $p.Kill(); throw "the uninstaller did not ask" }
+          $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "uninstall hung" }
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
+          if (Test-Path $data) { throw "keys left behind after a yes" }
           if (Test-Path "$dir\mumble.exe") { throw "files left behind" }
           if (Get-NetFirewallRule -DisplayName "Mumopolis" -ErrorAction SilentlyContinue) { throw "rule left behind" }
 

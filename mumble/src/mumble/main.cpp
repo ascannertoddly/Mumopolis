@@ -237,6 +237,7 @@ struct CLIOptions {
 	bool dumpInputStreams         = false;
 	bool printEchoCancelQueue     = false;
 	bool skipSettingsBackupPrompt = false;
+	bool mumopolisUninstall       = false; // MUMOPOLIS:
 	bool noWindowStates           = false;
 
 	std::optional< std::string > configFile;
@@ -365,6 +366,9 @@ CLIOptions parseCLI(int argc, char **argv) {
 		->option_text("<url> | <plugin_list>")
 		->group(CLIOptions::CLI_GENERAL_SECTION);
 
+	// MUMOPOLIS: for the uninstaller only (INS-4), so not listed in the help.
+	app.add_flag("--mumopolis-uninstall", options.mumopolisUninstall)->group("");
+
 	CLI::App *rpc = app.add_subcommand("rpc", "Remote control a running instance of Mumble");
 	rpc->add_option("action", options.rpcCommand, "Action to perform")
 		->required()
@@ -424,6 +428,12 @@ int main(int argc, char **argv) {
 
 	if (options.quit) {
 		return options.exitCode;
+	}
+
+	// MUMOPOLIS: the uninstaller asks whether to delete keys and groups (INS-4).
+	if (options.mumopolisUninstall) {
+		Mumopolis::askToForget();
+		return 0;
 	}
 
 	// This argument has to be parsed first, since it's value is needed to create the global struct,

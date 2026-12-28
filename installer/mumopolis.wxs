@@ -9,6 +9,19 @@
     <MajorUpgrade DowngradeErrorMessage="A newer Mumopolis is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- VOI-7. -->
+    <Icon Id="AppIcon.exe" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
+
+    <!-- INS-4: on removal, not on upgrade and not when silent, the client asks
+         whether to delete this user's keys and groups. -->
+    <CustomAction Id="AskToDeleteKeys" FileRef="ClientExe" ExeCommand="--mumopolis-uninstall"
+                  Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="AskToDeleteKeys" Before="InstallInitialize"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Mumopolis" />
     </StandardDirectory>
@@ -28,7 +41,7 @@
       <Component>
         <File Id="ClientExe" Source="$(var.Stage)\mumble.exe" KeyPath="yes">
           <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Mumopolis"
-                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.exe" />
         </File>
         <!-- INV-1: clicking an invite link opens the app. -->
         <RegistryKey Root="HKLM" Key="Software\Classes\mumopolis">
