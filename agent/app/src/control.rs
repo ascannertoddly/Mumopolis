@@ -154,7 +154,8 @@ pub enum Event {
     /// not installed), "installing", "starting", "on" or "failed".
     Tunnel {
         state: String,
-        /// Why it failed, in plain words.
+        /// Why it failed, in plain words. With "on", "unconfirmed" means the
+        /// tunnel's name could not yet be seen in public DNS.
         detail: String,
     },
     Error {

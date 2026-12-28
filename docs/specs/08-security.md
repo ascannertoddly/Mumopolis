@@ -74,6 +74,7 @@ The complete list. Adding one needs a change here.
 | STUN servers | Learn outside address if ipify does not answer; hold the router's path open for hole punching | Yes, with Local only |
 | BitTorrent DHT and its public entry nodes | Find friends | Yes, with Local only |
 | Cloudflare (the tunnel service and `*.trycloudflare.com`) | Tunnels | Off by default |
+| cloudflare-dns.com (HTTPS) and the name servers of trycloudflare.com | See that a new tunnel's name can be found | Only with the tunnel |
 | Windows' package source (winget) and github.com | Install Cloudflare's program when the person asks | Only on request |
 | github.com | Updates and optional tool downloads | Yes |
 

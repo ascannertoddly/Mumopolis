@@ -82,7 +82,8 @@ pub(crate) enum Message {
     },
     /// The host's record was found on the lookup network.
     HostRecord(Record),
-    TunnelUp(String),
+    /// The tunnel's name, and whether it was seen in public DNS.
+    TunnelUp(String, bool),
     TunnelDown(String),
     TunnelInstalled(Result<(), String>),
     PublicAddress(Ipv4Addr),
@@ -1217,8 +1218,9 @@ impl Agent {
                 bridge,
             } => self.linked(connection, send, recv, bridge),
             Message::HostRecord(record) => self.found_host(record),
-            Message::TunnelUp(name) => {
-                self.tunnel_is(Some(name), "");
+            Message::TunnelUp(name, findable) => {
+                let note = if findable { "" } else { "unconfirmed" };
+                self.tunnel_is(Some(name), note);
                 Ok(())
             }
             Message::TunnelDown(problem) => {
@@ -1907,7 +1909,9 @@ async fn run_tunnel(program: Option<PathBuf>, port: u16, dir: PathBuf, inbox: In
     let mut end = JoinSet::new();
     end.spawn(tunnel::listen(listener, port));
     let Some(program) = program else {
-        inbox.send(Message::TunnelUp(address.to_string())).await;
+        inbox
+            .send(Message::TunnelUp(address.to_string(), true))
+            .await;
         let _ = end.join_next().await;
         return;
     };
@@ -1915,7 +1919,9 @@ async fn run_tunnel(program: Option<PathBuf>, port: u16, dir: PathBuf, inbox: In
     loop {
         match tunnel::start(&program, address.port(), &dir).await {
             Ok(mut running) => {
-                inbox.send(Message::TunnelUp(running.host.clone())).await;
+                inbox
+                    .send(Message::TunnelUp(running.host.clone(), running.findable))
+                    .await;
                 let _ = running.child.wait().await;
                 let stopped = "the tunnel stopped; starting it again".to_owned();
                 inbox.send(Message::TunnelDown(stopped)).await;

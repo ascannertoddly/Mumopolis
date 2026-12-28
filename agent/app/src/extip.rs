@@ -17,7 +17,7 @@ const MAX_ANSWER: u64 = 4096;
 
 /// Public authorities and the operating system's store, so that PCs with web
 /// scanning software can connect too (as CON-14).
-fn tls() -> anyhow::Result<rustls::ClientConfig> {
+pub(crate) fn tls() -> anyhow::Result<rustls::ClientConfig> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);

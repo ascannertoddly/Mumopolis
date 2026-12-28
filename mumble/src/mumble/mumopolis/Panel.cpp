@@ -306,6 +306,9 @@ void Panel::setTunnel(const QString &state, const QString &detail) {
 		text = tr("Starting the Cloudflare tunnel…");
 	} else if (state == QLatin1String("on")) {
 		text = tr("The Cloudflare tunnel is on. Invites you make now include it.");
+		if (detail == QLatin1String("unconfirmed")) {
+			text += QLatin1Char(' ') + tr("It may be some minutes before friends can get through it.");
+		}
 	} else if (wasInstalling) {
 		m_tunnelTurnsOn = true;
 		text            = tr("The tunnel program was not installed: %1.").arg(detail);

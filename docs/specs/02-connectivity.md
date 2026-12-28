@@ -59,6 +59,10 @@ Cloudflare account and a domain.
   checked) and a link to Cloudflare's instructions. Nothing is installed
   without that choice. Support quick tunnels and, after M1, a user-supplied
   named-tunnel token, stored encrypted (A22).
+  A new tunnel's name takes a moment to appear in public DNS, and a resolver
+  asked too soon can say for half an hour that it does not exist. The host
+  therefore tells nobody the name until the name servers in charge of it have
+  it. Only they are asked, because they remember nothing.
 - **CON-10** When a tunnel address changes, sign and publish the new one
   (below) and reconnect automatically.
 - **CON-14** The tunnel's TLS certificate is checked against the public

@@ -9,6 +9,7 @@ mod lookup;
 pub mod net;
 mod outside;
 mod portmap;
+mod published;
 mod reach;
 mod server;
 pub mod store;

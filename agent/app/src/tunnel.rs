@@ -3,6 +3,7 @@
 //! connection the agents use directly, so who may do what is decided exactly
 //! as on a direct path. Cloudflare sees ciphertext.
 
+use crate::published;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -199,6 +200,8 @@ pub struct Cloudflared {
     pub child: Child,
     /// The name friends connect to.
     pub host: String,
+    /// Whether that name was seen in public DNS.
+    pub findable: bool,
     _output: JoinSet<()>,
     #[cfg(windows)]
     _group: mumo_windows::KillTogether,
@@ -268,9 +271,11 @@ pub async fn start(program: &Path, port: u16, dir: &Path) -> anyhow::Result<Clou
     // Its output must be read for as long as it runs. It is not kept.
     let mut output = JoinSet::new();
     output.spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+    let findable = published::wait(&host).await;
     Ok(Cloudflared {
         child,
         host,
+        findable,
         _output: output,
         #[cfg(windows)]
         _group: group,
