@@ -144,6 +144,7 @@ jobs:
             build/mumble/*.exe
             build/mumble/*.dll
             build/mumble/plugins/*.dll
+            build/mumble/mumble.pdb
             agent/target/release/mumo-agent.exe
             THIRD_PARTY_NOTICES.md
           retention-days: 14

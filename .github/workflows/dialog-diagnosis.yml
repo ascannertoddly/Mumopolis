@@ -1,0 +1,56 @@
+# Temporary: opens the built client's dialogs on a runner that has a sound
+# device, to find a crash seen on a PC with a microphone.
+name: Dialog diagnosis
+
+on:
+  push:
+    paths:
+      - ".github/workflows/dialog-diagnosis.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Get the built client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52188477518 -R "$env:GITHUB_REPOSITORY" -n mumopolis-windows-test-build -D app
+
+      # A virtual speaker and microphone (VB-CABLE), for this throwaway machine.
+      - name: Add a sound device
+        run: |
+          $ErrorActionPreference = "Stop"
+          Set-Service audiosrv -StartupType Automatic
+          Start-Service audiosrv
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile vb.zip
+          (Get-FileHash vb.zip).Hash
+          Expand-Archive vb.zip vb
+          $store = Get-Item Cert:\LocalMachine\TrustedPublisher
+          $store.Open("ReadWrite")
+          foreach ($cat in Get-ChildItem vb -Filter *.cat) {
+            $signature = Get-AuthenticodeSignature $cat.FullName
+            if ($signature.Status -ne "Valid") { throw "$($cat.Name) is not validly signed" }
+            $store.Add($signature.SignerCertificate)
+          }
+          $store.Close()
+          Start-Process vb\VBCABLE_Setup_x64.exe -ArgumentList "-i", "-h" -Wait
+          Start-Sleep 10
+          Restart-Service audiosrv -Force
+          Get-PnpDevice -Class AudioEndpoint | Format-Table Status, FriendlyName
+
+      - name: Open every dialog under page heap
+        run: |
+          $mumble = (Get-ChildItem app -Recurse -Filter mumble.exe | Select-Object -First 1).FullName
+          $debuggers = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
+          & "$debuggers\gflags.exe" /p /enable mumble.exe /full
+          $env:MUMOPOLIS_CHECK_DIALOGS = "1"
+          $symbols = "srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
+          & "$debuggers\cdb.exe" -g -G -y $symbols -c ".lastevent; .ecxr; kv 40; lm; q" $mumble -m
+          "debugger exit: $LASTEXITCODE"
+          $log = "$env:APPDATA\Mumble\Mumble\Console.txt"
+          if (Test-Path $log) { Get-Content $log -Tail 40 }
