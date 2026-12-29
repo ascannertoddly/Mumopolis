@@ -20,6 +20,10 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
+    env:
+      # SQLCipher's OpenSSL is built from source and needs a full Perl; the one
+      # that comes with Git's shell lacks modules.
+      OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

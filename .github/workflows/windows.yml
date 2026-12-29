@@ -32,6 +32,9 @@ concurrency:
   cancel-in-progress: ${{ !inputs.publish }}
 
 env:
+  # SQLCipher's OpenSSL is built from source and needs a full Perl; the one
+  # that comes with Git's shell lacks modules.
+  OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
   VCPKG_ENV_SHA256: d994e320e8eae891ef3c68b4c27800a60b5c99b8b67a1bc7bc0f15216931e17c
 
 jobs:
