@@ -387,9 +387,12 @@ impl Agent {
             .into_iter()
             .map(|g| GroupSummary {
                 group: hex::encode(g.id),
-                name: Log::load(g.id, g.ops.clone())
-                    .map(|l| l.state().name)
-                    .unwrap_or_default(),
+                name: match Log::load(g.id, g.ops.clone()) {
+                    Ok(log) => log.state().name,
+                    // Still waiting to be let in.
+                    Err(_) if g.ops.is_empty() => String::new(),
+                    Err(_) => "Old group (remove it and make it again)".to_owned(),
+                },
                 hosting: g.hosting,
                 waiting: self
                     .behind
@@ -821,7 +824,10 @@ impl Agent {
         let log = if group.ops.is_empty() {
             None
         } else {
-            Some(Log::load(group.id, group.ops.clone())?)
+            Some(Log::load(group.id, group.ops.clone()).context(
+                "this group was made with an earlier build of Mumopolis; remove it and make it \
+                 again",
+            )?)
         };
         let (upstream, watching) = watch::channel(Upstream::Offline);
         let local = LocalPort::open(watching).await?;

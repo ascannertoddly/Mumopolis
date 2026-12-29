@@ -124,7 +124,13 @@ impl Store {
         let path = self.dir.join("identity.key");
         if path.exists() {
             let bytes = self.read(&path)?;
-            return crypto::decode(&bytes, 256).context("the key file is damaged");
+            if let Ok(identity) = crypto::decode(&bytes, 8 * 1024) {
+                return Ok(identity);
+            }
+            // Made before M2: keep the person and add the new key.
+            let identity = Identity::upgrade(&bytes).context("the key file is damaged")?;
+            self.write(&path, &Zeroizing::new(crypto::encode(&identity)))?;
+            return Ok(identity);
         }
         let identity = Identity::generate();
         self.write(&path, &Zeroizing::new(crypto::encode(&identity)))?;

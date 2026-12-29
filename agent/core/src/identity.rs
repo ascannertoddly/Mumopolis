@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::crypto::{self, Hash};
+use crate::crypto::{self, Hash, OpenWith, SealTo};
 use crate::{Error, Result};
 
 /// A person's public signing key.
@@ -35,25 +35,36 @@ fn is_direction_override(c: char) -> bool {
 pub struct DeviceCert {
     pub person: PersonId,
     pub device: DeviceId,
-    /// X25519 key that group keys are sealed to.
+    /// X25519 and ML-KEM-768 keys that secrets are sealed to (CRY-2).
     pub box_key: Hash,
+    pub kem_key: Vec<u8>,
     signature: Vec<u8>,
 }
 
 impl DeviceCert {
     const PURPOSE: &'static str = "mumopolis device certificate";
 
-    fn body(person: &PersonId, device: &DeviceId, box_key: &Hash) -> Vec<u8> {
-        crypto::encode(&(person, device, box_key))
+    fn body(person: &PersonId, device: &DeviceId, box_key: &Hash, kem_key: &[u8]) -> Vec<u8> {
+        crypto::encode(&(person, device, box_key, kem_key))
     }
 
     pub fn verify(&self) -> Result<()> {
+        if self.kem_key.len() != crypto::KEM_PUBLIC {
+            return Err(Error::Malformed);
+        }
         crypto::verify(
             &self.person,
             Self::PURPOSE,
-            &Self::body(&self.person, &self.device, &self.box_key),
+            &Self::body(&self.person, &self.device, &self.box_key, &self.kem_key),
             &self.signature,
         )
+    }
+
+    pub fn seal_to(&self) -> SealTo<'_> {
+        SealTo {
+            x25519: &self.box_key,
+            ml_kem: &self.kem_key,
+        }
     }
 }
 
@@ -64,15 +75,42 @@ pub struct Identity {
     person_secret: Hash,
     device_secret: Hash,
     box_secret: Hash,
+    kem_secret: Vec<u8>,
+    kem_public: Vec<u8>,
+}
+
+/// The keys as builds before M2 stored them.
+#[derive(Deserialize)]
+struct Earlier {
+    person_secret: Hash,
+    device_secret: Hash,
+    box_secret: Hash,
 }
 
 impl Identity {
     pub fn generate() -> Self {
+        let (kem_secret, kem_public) = crypto::kem_keys();
         Self {
             person_secret: crypto::random(),
             device_secret: crypto::random(),
             box_secret: crypto::random(),
+            kem_secret,
+            kem_public,
         }
+    }
+
+    /// The same person and device, from keys saved by an earlier build, with
+    /// the post-quantum key added.
+    pub fn upgrade(stored: &[u8]) -> Result<Self> {
+        let old: Earlier = crypto::decode(stored, 256)?;
+        let (kem_secret, kem_public) = crypto::kem_keys();
+        Ok(Self {
+            person_secret: old.person_secret,
+            device_secret: old.device_secret,
+            box_secret: old.box_secret,
+            kem_secret,
+            kem_public,
+        })
     }
 
     pub fn person_key(&self) -> SigningKey {
@@ -83,8 +121,12 @@ impl Identity {
         SigningKey::from_bytes(&self.device_secret)
     }
 
-    pub fn box_secret(&self) -> StaticSecret {
-        StaticSecret::from(self.box_secret)
+    pub fn open_with(&self) -> OpenWith<'_> {
+        OpenWith {
+            x25519: StaticSecret::from(self.box_secret),
+            ml_kem_secret: &self.kem_secret,
+            ml_kem_public: &self.kem_public,
+        }
     }
 
     pub fn person_id(&self) -> PersonId {
@@ -98,16 +140,18 @@ impl Identity {
     pub fn device_cert(&self) -> DeviceCert {
         let person = self.person_id();
         let device = self.device_id();
-        let box_key = PublicKey::from(&self.box_secret()).to_bytes();
+        let box_key = PublicKey::from(&StaticSecret::from(self.box_secret)).to_bytes();
+        let kem_key = self.kem_public.clone();
         let signature = crypto::sign(
             &self.person_key(),
             DeviceCert::PURPOSE,
-            &DeviceCert::body(&person, &device, &box_key),
+            &DeviceCert::body(&person, &device, &box_key, &kem_key),
         );
         DeviceCert {
             person,
             device,
             box_key,
+            kem_key,
             signature,
         }
     }
@@ -135,5 +179,20 @@ mod tests {
         for bad in ["", " a", "a\n", "a\u{202e}b", &"x".repeat(65)] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn cry2_keys_from_an_earlier_build_gain_a_post_quantum_key() {
+        let stored = crypto::encode(&([1u8; 32], [2u8; 32], [3u8; 32]));
+        let identity = Identity::upgrade(&stored).unwrap();
+        assert_eq!(
+            identity.person_id(),
+            SigningKey::from_bytes(&[1; 32]).verifying_key().to_bytes()
+        );
+        assert_eq!(identity.device_cert().verify(), Ok(()));
+        // What is saved afterwards is read as it is.
+        assert!(crypto::decode::<Identity>(&stored, 8192).is_err());
+        let again: Identity = crypto::decode(&crypto::encode(&identity), 8192).unwrap();
+        assert_eq!(again.device_cert().kem_key, identity.device_cert().kem_key);
     }
 }

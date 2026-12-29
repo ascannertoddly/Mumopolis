@@ -10,9 +10,9 @@ use crate::membership::SignedOp;
 use crate::Result;
 
 /// SEC-4: a peer that is not yet a member may only send this much at once.
-pub const MAX_STRANGER_FRAME: usize = 2 * 1024;
+pub const MAX_STRANGER_FRAME: usize = 4 * 1024;
 /// Large enough for a whole membership log.
-pub const MAX_MEMBER_FRAME: usize = 4 * 1024 * 1024;
+pub const MAX_MEMBER_FRAME: usize = 8 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 pub struct JoinRequest {

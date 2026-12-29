@@ -14,7 +14,8 @@ use crate::{Error, Result};
 pub const MAX_MEMBERS: usize = 25;
 /// Bounds on untrusted input.
 pub const MAX_OPS: usize = 2000;
-pub const MAX_OP_BYTES: usize = 16 * 1024;
+/// Room for a new group key sealed to every member (about 1.3 kB each).
+pub const MAX_OP_BYTES: usize = 64 * 1024;
 const MAX_PARENTS: usize = 16;
 
 /// The hash of the `Create` operation.
@@ -40,7 +41,7 @@ impl KeyShare {
     pub fn new<'a>(key: &Key, devices: impl IntoIterator<Item = &'a DeviceCert>) -> Result<Self> {
         let sealed = devices
             .into_iter()
-            .map(|d| Ok((d.device, crypto::seal(&d.box_key, Self::CONTEXT, key)?)))
+            .map(|d| Ok((d.device, crypto::seal(d.seal_to(), Self::CONTEXT, key)?)))
             .collect::<Result<_>>()?;
         Ok(Self {
             key_id: key_id(key),
@@ -51,7 +52,7 @@ impl KeyShare {
     pub fn open(&self, identity: &Identity) -> Option<Key> {
         let device = identity.device_id();
         let (_, sealed) = self.sealed.iter().find(|(d, _)| *d == device)?;
-        let plain = crypto::open(&identity.box_secret(), Self::CONTEXT, sealed).ok()?;
+        let plain = crypto::open(&identity.open_with(), Self::CONTEXT, sealed).ok()?;
         let key: Key = plain.try_into().ok()?;
         (key_id(&key) == self.key_id).then_some(key)
     }

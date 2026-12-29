@@ -204,3 +204,18 @@ proptest! {
         prop_assert_eq!(one.state(), two.state());
     }
 }
+
+#[test]
+fn grp4_removal_from_a_full_group_fits_in_one_operation() {
+    let ann = Person::new();
+    let (mut log, _) = Log::create(&ann.id, "Raid night", "Ann").unwrap();
+    let mut last = ann.p();
+    for n in 1..MAX_MEMBERS {
+        let person = Person::new();
+        last = person.p();
+        log.admit(&ann.id, &format!("m{n}"), person.id.device_cert())
+            .unwrap();
+    }
+    log.remove(&ann.id, last).unwrap();
+    assert_eq!(copy(&log).state().members.len(), MAX_MEMBERS - 1);
+}

@@ -7,6 +7,7 @@ publish.workspace = true
 
 # Portable logic only: no Windows calls and no sockets (ARC-10, ARC-11).
 [dependencies]
+aws-lc-rs = "1.20.0"
 base64 = "0.23.1"
 blake3 = "1.8.9"
 chacha20poly1305 = "0.11.0"
