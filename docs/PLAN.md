@@ -5,7 +5,8 @@
 A Windows app that a non-technical person can install and use to talk and chat
 with friends, where one friend's PC is the server and another takes over if it
 goes away. Windows comes first. Linux, macOS, iOS and Android are also
-supported operating systems, to follow later.
+supported operating systems, to follow later. Linux test builds are made
+already (D21).
 
 ## Shape
 

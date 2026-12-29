@@ -10,6 +10,7 @@ on:
       - "mumble/**"
       - "agent/**"
       - "installer/**"
+      - "!installer/linux/**"
       - "tests/coexist.ps1"
       - ".gitmodules"
       - ".github/workflows/windows.yml"

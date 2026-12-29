@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Mumopolis
+GenericName=Voice Chat
+Comment=Voice and chat hosted by your friends
+Exec=mumopolis %u
+Icon=mumopolis
+Terminal=false
+StartupWMClass=Mumopolis
+MimeType=x-scheme-handler/mumopolis;
+Categories=Network;Chat;Qt;

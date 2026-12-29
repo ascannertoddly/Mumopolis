@@ -37,3 +37,5 @@
 - **CI-9** Add the workflows when there is code to run them (M0).
 - **CI-10** While the experiments last, a push that changes `agent/` also
   builds the test program for Windows.
+- **CI-11** Linux packages (INS-10 to INS-13): manual trigger, merge to main,
+  or a pull request labelled `build-linux`.

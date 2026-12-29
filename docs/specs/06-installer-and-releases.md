@@ -1,4 +1,6 @@
-# 06. Windows installer and releases
+# 06. Installers and releases
+
+## Windows
 
 - **INS-1** One installer (WiX, based on Mumble's) for Windows 10 and 11,
   64-bit, containing client, agent, server and notices.
@@ -27,3 +29,24 @@
   (`Mumopolis`), registry key, certificate backup file, single-instance channel
   and taskbar identity, and never writes to Mumble's. What versions up to 0.1.44
   kept in Mumble's folder and key is moved to its own at first start.
+
+## Linux
+
+Test builds for desktop Linux on x86-64 (D21). INS-5 (unsigned, SHA-256) and
+INS-9 (nothing shared with Mumble) apply here too.
+
+- **INS-10** Built once, on Ubuntu 22.04, so it runs where glibc is 2.35 or
+  later. Debian 11, Ubuntu 20.04 and RHEL 9 are too old.
+- **INS-11** The packages carry Qt and the other libraries they need. The
+  system supplies glibc, graphics, the X11 and Wayland client libraries, ALSA,
+  fonts and its sound server.
+- **INS-12** AppImage, `.deb`, `.rpm` and pacman package, all from that one
+  build. The last three install to `/opt/mumopolis`, with a `mumopolis`
+  command, a menu entry and the `mumopolis://` link. An AppImage installs
+  nothing, so invites are pasted into it. Removing a package leaves the
+  person's keys and settings in `~/.local/share/Mumopolis` and
+  `~/.config/Mumopolis`; the question INS-4 asks is Windows only.
+- **INS-13** CI installs the packages on clean Ubuntu, Debian, Fedora,
+  openSUSE and Arch systems, opens every window, hosts a group and joins it.
+- **INS-14** On Linux the app does not install Cloudflare's tunnel program. It
+  uses the one on the system and says how to get it if there is none.

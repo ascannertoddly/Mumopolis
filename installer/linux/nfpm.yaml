@@ -1,0 +1,115 @@
+# INS-12: the .deb, .rpm and pacman packages. Used by build.sh, from the
+# repository root. The files are the AppImage's, under /opt/mumopolis; the
+# dependencies are only what every desktop has and we do not carry.
+name: mumopolis
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: Mumopolis project <nobody@localhost>
+vendor: Mumopolis project
+description: Voice and chat hosted by your friends.
+homepage: https://github.com/ascannertoddly/Mumopolis
+license: BSD-3-Clause
+
+contents:
+  - src: build/linux/AppDir/usr/bin
+    dst: /opt/mumopolis/bin
+    type: tree
+  - src: build/linux/AppDir/usr/lib
+    dst: /opt/mumopolis/lib
+    type: tree
+  - src: build/linux/AppDir/usr/plugins
+    dst: /opt/mumopolis/plugins
+    type: tree
+  - src: build/linux/AppDir/usr/translations
+    dst: /opt/mumopolis/translations
+    type: tree
+  - src: build/linux/AppDir/usr/share/licenses/mumopolis
+    dst: /usr/share/licenses/mumopolis
+    type: tree
+  - src: /opt/mumopolis/bin/mumopolis
+    dst: /usr/bin/mumopolis
+    type: symlink
+  - src: installer/linux/io.github.ascannertoddly.mumopolis.desktop
+    dst: /usr/share/applications/io.github.ascannertoddly.mumopolis.desktop
+  - src: mumble/icons/mumopolis.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/mumopolis.svg
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libstdc++6 (>= 12)
+      - libasound2t64 | libasound2
+      - libcom-err2
+      - libdbus-1-3
+      - libegl1
+      - libexpat1
+      - libfontconfig1
+      - libfreetype6
+      - libgl1
+      - libglx0
+      - libgpg-error0
+      - libharfbuzz0b
+      - libice6
+      - libopengl0
+      - libsm6
+      - libuuid1
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxcb1
+      - zlib1g
+    recommends:
+      - libpulse0
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libstdc++.so.6(GLIBCXX_3.4.30)(64bit)
+      - libasound.so.2()(64bit)
+      - libcom_err.so.2()(64bit)
+      - libdbus-1.so.3()(64bit)
+      - libEGL.so.1()(64bit)
+      - libexpat.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libGL.so.1()(64bit)
+      - libGLX.so.0()(64bit)
+      - libgpg-error.so.0()(64bit)
+      - libharfbuzz.so.0()(64bit)
+      - libICE.so.6()(64bit)
+      - libOpenGL.so.0()(64bit)
+      - libSM.so.6()(64bit)
+      - libuuid.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libxcb.so.1()(64bit)
+      - libz.so.1()(64bit)
+    recommends:
+      - libpulse.so.0()(64bit)
+  archlinux:
+    depends:
+      - alsa-lib
+      - dbus
+      - e2fsprogs
+      - expat
+      - fontconfig
+      - freetype2
+      - gcc-libs
+      - glibc>=2.35
+      - harfbuzz
+      - libglvnd
+      - libgpg-error
+      - libice
+      - libsm
+      - libx11
+      - libxcb
+      - util-linux-libs
+      - wayland
+      - zlib
+    recommends:
+      - libpulse
