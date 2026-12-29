@@ -18,7 +18,7 @@ if command -v apt-get >/dev/null; then
     *.deb) apt-get install -y -qq "$package" "$@" >/dev/null ;;
     # A desktop has these already, which an AppImage relies on.
     *) apt-get install -y -qq "$@" libasound2-dev libegl1 libgl1 libopengl0 libfontconfig1 \
-      libharfbuzz0b libx11-xcb1 libsm6 libwayland-client0 libdbus-1-3 >/dev/null ;;
+      libharfbuzz0b libx11-xcb1 libsm6 libwayland-client0 libdbus-1-3 openssl >/dev/null ;;
   esac
 elif command -v dnf >/dev/null; then
   dnf install -y -q "$package" python3 pulseaudio-libs findutils >/dev/null

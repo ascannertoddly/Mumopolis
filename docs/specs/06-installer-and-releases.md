@@ -39,7 +39,7 @@ INS-9 (nothing shared with Mumble) apply here too.
   later. Debian 11, Ubuntu 20.04 and RHEL 9 are too old.
 - **INS-11** The packages carry Qt and the other libraries they need. The
   system supplies glibc, graphics, the X11 and Wayland client libraries, ALSA,
-  fonts and its sound server.
+  fonts, its sound server and OpenSSL 3, which it keeps patched.
 - **INS-12** AppImage, `.deb`, `.rpm` and pacman package, all from that one
   build. The last three install to `/opt/mumopolis`, with a `mumopolis`
   command, a menu entry and the `mumopolis://` link. An AppImage installs

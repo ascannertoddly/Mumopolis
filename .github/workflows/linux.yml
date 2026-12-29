@@ -80,6 +80,7 @@ jobs:
           - { image: "ubuntu:26.04", package: "*.deb" }
           - { image: "ubuntu:26.04", package: "*.AppImage" }
           - { image: "debian:12", package: "*.deb" }
+          - { image: "debian:12", package: "*.AppImage" }
           - { image: "fedora:latest", package: "*.rpm" }
           - { image: "opensuse/tumbleweed:latest", package: "*.rpm" }
           - { image: "archlinux:latest", package: "*.pkg.tar.zst" }
