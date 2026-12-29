@@ -5,8 +5,73 @@ Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 from home. There are no accounts and no hosted server of our own.
 
 **Status:** early test builds for Windows and desktop Linux. Expect bugs. The
-packages are not signed. Linux test builds are on the
-[Releases page](https://github.com/ascannertoddly/Mumopolis/releases).
+packages are not signed.
+
+## Download
+
+| Your system | Download |
+|---|---|
+| Windows 10 or 11, 64-bit | [Windows installer (.msi)](https://github.com/ascannertoddly/Mumopolis/releases?q=Windows&expanded=true) |
+| Ubuntu, Debian, Mint | [mumopolis_0.1.9-1_amd64.deb](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis_0.1.9-1_amd64.deb) |
+| Fedora, openSUSE | [mumopolis-0.1.9-1.x86_64.rpm](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis-0.1.9-1.x86_64.rpm) |
+| Arch, Manjaro | [mumopolis-0.1.9-1-x86_64.pkg.tar.zst](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis-0.1.9-1-x86_64.pkg.tar.zst) |
+| Any of these Linux systems | [Mumopolis-0.1.9-x86_64.AppImage](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/Mumopolis-0.1.9-x86_64.AppImage) |
+
+Linux checksums are in [SHA256SUMS](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/SHA256SUMS). Newer builds, if any,
+are on the [Releases page](https://github.com/ascannertoddly/Mumopolis/releases). Everyone in a group should use builds
+published at the same time, because older builds may not be able to talk to
+newer ones.
+
+### Install on Windows
+
+1. Optional check, in PowerShell: run
+   `Get-FileHash .\Mumopolis-<version>-x64.msi` and compare the result with the
+   `.sha256` file from the same release.
+2. Run the installer. It is not signed yet, so Windows says it protected your
+   PC. Choose **More info**, then **Run anyway**. Leave SmartScreen and your
+   antivirus on.
+3. Start **Mumopolis** from the Start menu and go through the sound setup.
+
+The official Mumble client can stay installed. The two share nothing.
+
+### Install on Linux
+
+You need 64-bit desktop Linux from about 2022 on (glibc 2.35 or later): Ubuntu
+or Mint based on 22.04 or later, Debian 12 or later, current Fedora, openSUSE
+Tumbleweed or Arch. Debian 11, Ubuntu 20.04 and RHEL 9 are too old.
+
+Check the download with `sha256sum --ignore-missing -c SHA256SUMS`, then:
+
+| Your system | Command |
+|---|---|
+| Ubuntu, Debian, Mint | `sudo apt install ./mumopolis_*_amd64.deb` |
+| Fedora | `sudo dnf install ./mumopolis-*.x86_64.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./mumopolis-*.x86_64.rpm` |
+| Arch, Manjaro | `sudo pacman -U mumopolis-*-x86_64.pkg.tar.zst` |
+| AppImage | `chmod +x Mumopolis-*-x86_64.AppImage`, then run it |
+
+Good to know on Linux:
+
+- The packages are tested without sound hardware. Please report microphone or
+  speaker problems.
+- Your keys are protected only by file permissions. They are not encrypted.
+- The AppImage installs nothing, so paste invite links into the app.
+- A firewall must let Mumopolis accept UDP, or friends connect the slower way.
+- On Wayland, push to talk may only work while the window is in front.
+
+## Getting started
+
+**To host a group:** enter your name, choose **Start a new group on this PC**,
+then **Invite a friend** and send the link to one friend. Each link works once.
+
+**To join:** enter your name, choose **Join a friend's group** and paste the
+link. Read the six digits to the host, who compares them and chooses
+**Let in**.
+
+The group runs while Mumopolis is open on the host's PC. If a friend cannot get
+in, the host can choose **Turn on Cloudflare tunnel** and send a new invite. On
+Linux, install `cloudflared` yourself first. More detail and troubleshooting
+are in [docs/try-it.md](docs/try-it.md).
 
 ## What works
 
@@ -15,10 +80,11 @@ packages are not signed. Linux test builds are on the
 - Invite links, with the host approving each person
 - Connecting between homes without forwarding a port in most cases, with an
   optional Cloudflare tunnel where that is not enough
-- A hosted group stays up while the app is open
+- Friends finding the host again after its internet address changes
 
 Not yet built: saved chat history, another PC taking over when the host leaves,
-and other platforms than Windows and Linux. See [docs/PLAN.md](docs/PLAN.md).
+lending a PC to a friend's group, and macOS, iOS and Android. See
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Privacy, in short
 
@@ -29,13 +95,15 @@ and other platforms than Windows and Linux. See [docs/PLAN.md](docs/PLAN.md).
   by Google and Cloudflare, and the public BitTorrent lookup network. It uses a
   Cloudflare tunnel only if you turn it on. "Only connect on my home network"
   turns all of this off. The full list is in
-  [spec 08](docs/specs/08-security.md).
+  [spec 08](docs/specs/08-security.md#outbound-connections).
 
-## Trying it
+## Reporting problems
 
-[docs/try-it.md](docs/try-it.md) walks through installing and testing on two
-PCs. The Windows installer comes from the "Windows build" workflow, and the
-Linux packages from the "Linux packages" workflow.
+Open an [issue](https://github.com/ascannertoddly/Mumopolis/issues) and say
+what the group panel showed, what you clicked and roughly when. Do not post
+invite links, or the files in `%APPDATA%\Mumopolis\Mumopolis` (on Linux,
+`~/.local/share/Mumopolis`): they hold keys. Report security problems
+privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Building
 
@@ -61,6 +129,8 @@ packages in [installer/linux/build.sh](installer/linux/build.sh).
 | [docs/PLAN.md](docs/PLAN.md) | Milestones, security gates, risks |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | What was decided and why |
 | [docs/specs/](docs/specs/) | Component specifications |
+| [docs/try-it.md](docs/try-it.md) | Installing and testing on two PCs |
+| [docs/upstream-changes.md](docs/upstream-changes.md) | What was changed in Mumble's code |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
 ## License

@@ -5,8 +5,9 @@ and no history yet (docs/PLAN.md).
 
 ## Install on Windows
 
-1. Get `Mumopolis-<version>-x64.msi` and its `.sha256` file from the Windows
-   build of the branch or release you are testing.
+1. Get `Mumopolis-<version>-x64.msi` and its `.sha256` file from the
+   [Releases page](https://github.com/ascannertoddly/Mumopolis/releases), or from
+   the Windows build of the branch you are testing.
 2. Optional check, in PowerShell: `Get-FileHash .\Mumopolis-<version>-x64.msi`
    and compare it with the `.sha256` file.
 3. Run it. The installer is not signed yet, so Windows says it protected your
