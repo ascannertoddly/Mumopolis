@@ -79,13 +79,17 @@ are in [docs/try-it.md](docs/try-it.md).
 
 - Voice with Mumble's audio features, and temporary text chat that is end to
   end encrypted
+- Permanent chat channels, private group chats and direct messages, end to end
+  encrypted and saved on your PC, with pictures, emoji, stickers, replies,
+  reactions and mentions. Messages for someone who is away wait until they
+  return
 - Invite links, with the host approving each person
 - Connecting between homes without forwarding a port in most cases, with an
   optional Cloudflare tunnel where that is not enough
 - Friends finding the host again after its internet address changes
 
-Not yet built: saved chat history, another PC taking over when the host leaves,
-lending a PC to a friend's group, and macOS, iOS and Android. See
+Not yet built: another PC taking over when the host leaves, lending a PC to a
+friend's group, sending files other than pictures, and macOS, iOS and Android. See
 [docs/PLAN.md](docs/PLAN.md).
 
 ## Privacy, in short

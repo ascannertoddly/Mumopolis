@@ -1,7 +1,7 @@
-# Trying the M1 test build
+# Trying the test build
 
-This is an early build for trying out. It has one fixed host, temporary chat
-and no history yet (docs/PLAN.md).
+This is an early build for trying out. It has one fixed host, so permanent
+chat messages pass through only while the host's PC is on (docs/PLAN.md).
 
 ## Install on Windows
 
@@ -18,8 +18,9 @@ and no history yet (docs/PLAN.md).
 Both PCs need the same build. Older builds cannot talk to this one.
 
 The official Mumble client can stay installed: the two share nothing. If you
-had an earlier test build, install this one over it. Your groups carry over,
-and the sound setup runs once more.
+had an earlier test build, install this one over it. Groups made with a build
+from before permanent chat do not carry over: choose **Remove group** and make
+or join them again.
 
 ## Install on Linux
 
@@ -71,6 +72,14 @@ install Cloudflare's tunnel program for you (on Linux, install `cloudflared`
 yourself; the app links to the instructions). When the panel says the tunnel is
 on, send your friend a **new** invite.
 
+## Chat
+
+Chat is in the middle of the window, with the list of chats to its right.
+Every group starts with a channel called "general". The **Chats** menu makes
+new channels, private chats and direct messages, sets your picture, adds
+stickers, opens the settings, and moves the chats into their own window. If you
+close that window, **Show chats** in the same menu brings them back.
+
 ## What to test
 
 - Join with no port forwarded in either router.
@@ -81,6 +90,15 @@ on, send your friend a **new** invite.
 - After you have joined, restart the host's router or turn the tunnel off and
   on. Your friend should get back in without a new invite. This can take a few
   minutes.
+- Send messages, pictures and stickers both ways. React, reply, edit and
+  delete.
+- Close Mumopolis on the friend's PC, write to them, and have them open it
+  again. Each message should arrive once. Then do the same the other way
+  round: the friend writes while the host is closed.
+- Send a direct message to a friend who is away, close your own Mumopolis, and
+  have them come back while the host is still on.
+- Change your picture, then give one group a different one.
+- Have something notify you while the window is behind others.
 
 ## If something fails
 
