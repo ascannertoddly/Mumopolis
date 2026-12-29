@@ -107,6 +107,8 @@ version and a purpose label.
   pictures, across all its groups, a figure its owner can change. When that is
   full nothing held is deleted: new messages stay on the sender's PC, marked
   "waiting: the host's storage is full", and are sent when there is room.
+  A host also takes at most 100 MB per group of uploaded pictures that no
+  message shows yet, and forgets them after an hour without their message.
 - **CHT-15** A message is shown at most once. Every message has a random ID
   that a device accepts once, remembered also after the message expires.
 - **CHT-16** Every group has a channel named "general". The creator can make

@@ -9,7 +9,7 @@ use mumo_core::membership::{ChannelId, KeyId};
 use mumo_core::wire::{Answer, Ask, Head, CHUNK};
 use rusqlite::{params, OptionalExtension};
 
-use super::{stamp, Changes, Delivery, Talk};
+use super::{stamp, Changes, Delivery, Talk, MAX_FRESH};
 
 /// The most one answer or push carries, apart from a single larger item.
 const BATCH: usize = 1024 * 1024;
@@ -593,8 +593,11 @@ impl Talk<'_> {
                 let mut stored = Vec::new();
                 for message in messages.iter().take(BATCH_ITEMS) {
                     // A member sends only what their own device wrote.
-                    if message.header().is_ok_and(|h| h.device == device) {
-                        news |= self.apply_channel(message, &mut changes)?;
+                    if let Ok(header) = message.header() {
+                        if header.device == device && self.apply_channel(message, &mut changes)? {
+                            self.pictures_shown(&header.blobs)?;
+                            news = true;
+                        }
                     }
                     // Refused ones are not asked for again.
                     stored.push(message.id());
@@ -605,6 +608,11 @@ impl Talk<'_> {
                 let state = self.log.state();
                 for envelope in envelopes.iter().take(BATCH_ITEMS) {
                     let fine = envelope.check().is_ok() && state.members.contains_key(&envelope.to);
+                    // Kept or refused for lack of room, its pictures have been
+                    // accounted for.
+                    if fine {
+                        self.pictures_shown(&envelope.blobs)?;
+                    }
                     if fine && envelope.to == self.me.person_id() {
                         if self.apply_envelope(envelope, &mut changes)? {
                             for picture in &envelope.blobs {
@@ -726,9 +734,9 @@ impl Talk<'_> {
     /// Host: forget pictures that were only waiting and no longer are.
     fn drop_waiting(&self) -> anyhow::Result<()> {
         self.c().execute(
-            "DELETE FROM blob WHERE grp = ?1 AND waiting AND id NOT IN
+            "DELETE FROM blob WHERE grp = ?1 AND waiting AND fresh < ?2 AND id NOT IN
              (SELECT picture FROM held WHERE grp = ?1 AND picture IS NOT NULL)",
-            params![self.group()],
+            params![self.group(), self.stale()],
         )?;
         Ok(())
     }
@@ -845,7 +853,7 @@ impl Talk<'_> {
         }
         // Treated as arrived, so that it is not sent again.
         let drop = Ok((total, false));
-        if total as usize > MAX_BLOB || data.len() > CHUNK {
+        if total as usize > MAX_BLOB || data.is_empty() || data.len() > CHUNK {
             return drop;
         }
         let mut have = self.partial(&id)?;
@@ -855,9 +863,18 @@ impl Talk<'_> {
         if offset == 0 && waiting && !self.room_for(total as usize, self.held_limit()?)? {
             return Ok((0, true));
         }
+        // Checked for every chunk, so that many uploads begun and not finished
+        // cannot add up to more either.
+        if self.fresh_bytes()? + data.len() as u64 > MAX_FRESH {
+            return Ok((0, true));
+        }
         have.extend_from_slice(data);
         if have.len() < total as usize {
             self.keep_partial(&id, &have, waiting)?;
+            self.c().execute(
+                "UPDATE partial SET fresh = ?3 WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id, stamp(self.now)],
+            )?;
             return Ok((u32::try_from(have.len())?, false));
         }
         self.c().execute(
@@ -866,7 +883,21 @@ impl Talk<'_> {
         )?;
         if have.len() == total as usize && history::blob_id(&have) == id {
             self.save_blob(&id, &have, waiting)?;
+            self.c().execute(
+                "UPDATE blob SET fresh = ?3 WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id, stamp(self.now)],
+            )?;
         }
         drop
+    }
+
+    fn fresh_bytes(&self) -> anyhow::Result<u64> {
+        let total: i64 = self.c().query_row(
+            "SELECT (SELECT coalesce(sum(length(data)), 0) FROM blob WHERE grp = ?1 AND fresh > 0)
+                  + (SELECT coalesce(sum(length(data)), 0) FROM partial WHERE grp = ?1 AND fresh > 0)",
+            params![self.group()],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(total).unwrap_or(0))
     }
 }

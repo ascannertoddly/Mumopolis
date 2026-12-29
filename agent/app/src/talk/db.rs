@@ -52,12 +52,14 @@ CREATE TABLE IF NOT EXISTS receipt(
     grp BLOB NOT NULL, envelope BLOB NOT NULL, owner BLOB NOT NULL, bytes BLOB NOT NULL,
     PRIMARY KEY(grp, envelope));
 -- Encrypted pictures. `waiting` ones count against what a host holds (CHT-14).
+-- `fresh` is when a member gave a host a picture that no message there shows
+-- yet, else 0. Such a picture is kept a while for its message to follow.
 CREATE TABLE IF NOT EXISTS blob(
     grp BLOB NOT NULL, id BLOB NOT NULL, data BLOB NOT NULL, waiting INTEGER NOT NULL,
-    PRIMARY KEY(grp, id));
+    fresh INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(grp, id));
 CREATE TABLE IF NOT EXISTS partial(
     grp BLOB NOT NULL, id BLOB NOT NULL, data BLOB NOT NULL, waiting INTEGER NOT NULL,
-    PRIMARY KEY(grp, id));
+    fresh INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(grp, id));
 CREATE TABLE IF NOT EXISTS wanted(grp BLOB NOT NULL, id BLOB NOT NULL, PRIMARY KEY(grp, id));
 CREATE TABLE IF NOT EXISTS upload(
     grp BLOB NOT NULL, id BLOB NOT NULL, waiting INTEGER NOT NULL, PRIMARY KEY(grp, id));

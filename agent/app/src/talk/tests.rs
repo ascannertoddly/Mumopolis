@@ -1,10 +1,12 @@
 //! Whole groups of chat databases passing questions and answers, without a
 //! network, in any order and with connections that drop.
 
-use mumo_core::history::{self, Content, PictureKind, Post};
+use mumo_core::history::{self, Content, PictureKind, Post, MAX_BLOB};
 use mumo_core::identity::Identity;
 use mumo_core::membership::{Action, Log, GENERAL, META};
 use proptest::prelude::*;
+
+use mumo_core::wire::{Answer, Ask, CHUNK};
 
 use super::*;
 
@@ -519,4 +521,54 @@ proptest! {
         }
         prop_assert_eq!(g.talk(HOST).held_bytes().unwrap(), 0);
     }
+}
+
+#[test]
+fn cht14_an_upload_waits_for_its_message_but_not_for_ever() {
+    let mut g = Group::new(2);
+    g.settle(&[1]);
+    let (post, data) = picture_post(&png());
+    let id = post.content.picture().unwrap().id;
+    // The picture reaches the host and its message never does.
+    let (person, device) = (g.id(1), g.pcs[1].me.device_id());
+    let total = u32::try_from(data.len()).unwrap();
+    let mut offset = 0;
+    for chunk in data.chunks(CHUNK) {
+        let ask = Ask::BlobPut {
+            id,
+            offset,
+            total,
+            waiting: false,
+            data: chunk.to_vec(),
+        };
+        g.talk(HOST).serve(person, device, ask).unwrap();
+        offset += u32::try_from(chunk.len()).unwrap();
+    }
+    g.talk(HOST).expire(0).unwrap();
+    assert!(g.talk(HOST).has_blob(&id).unwrap());
+    g.now += 2 * 60 * 60 * 1000;
+    g.talk(HOST).expire(0).unwrap();
+    assert!(!g.talk(HOST).has_blob(&id).unwrap());
+}
+
+#[test]
+fn cht14_uploads_without_messages_are_limited() {
+    let mut g = Group::new(2);
+    g.settle(&[1]);
+    let (person, device) = (g.id(1), g.pcs[1].me.device_id());
+    // Many pictures begun and never finished.
+    let full = (0..600_u32).find(|n| {
+        let mut id = [0; 32];
+        id[..4].copy_from_slice(&n.to_le_bytes());
+        let ask = Ask::BlobPut {
+            id,
+            offset: 0,
+            total: u32::try_from(MAX_BLOB).unwrap(),
+            waiting: false,
+            data: vec![0; CHUNK],
+        };
+        let (answer, _, _) = g.talk(HOST).serve(person, device, ask).unwrap();
+        matches!(answer, Answer::BlobStored { full: true, .. })
+    });
+    assert_eq!(full, Some(400));
 }

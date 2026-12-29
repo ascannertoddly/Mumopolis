@@ -39,6 +39,11 @@ pub const DEFAULT_DIRECT_DAYS: u32 = 365;
 /// Private chats one member can start in a group.
 const MAX_CHATS: i64 = 100;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+/// How long a host keeps an uploaded picture whose message has not followed.
+const FRESH_MS: u64 = 60 * 60 * 1000;
+/// Uploaded pictures without a message that a host takes for one group, so
+/// that a member cannot fill its disk with them.
+const MAX_FRESH: u64 = 100 * 1024 * 1024;
 
 /// A conversation. `Channel` covers "general" and the channels people make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -985,6 +990,22 @@ impl<'a> Talk<'a> {
         self.queue(Conv::Channel(META), post, sealed)
     }
 
+    /// Uploads made before this have had their time.
+    pub(crate) fn stale(&self) -> i64 {
+        stamp(self.now.saturating_sub(FRESH_MS))
+    }
+
+    /// A message that shows these pictures is here.
+    pub(crate) fn pictures_shown(&self, pictures: &[Hash]) -> anyhow::Result<()> {
+        for id in pictures {
+            self.c().execute(
+                "UPDATE blob SET fresh = 0 WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Forget pictures that nothing refers to any more.
     pub(crate) fn drop_orphans(&self) -> anyhow::Result<()> {
         let mut kept: Vec<Hash> = Vec::new();
@@ -1018,12 +1039,11 @@ impl<'a> Talk<'a> {
                 kept.extend(post.content.picture().map(|p| p.id));
             }
         }
-        // Pictures a host was given for messages still on their way stay until
-        // the message is here: only those that were referred to before go.
+        // Pictures a host was just given stay until their message is here.
         let all: Vec<Hash> = self
             .c()
-            .prepare("SELECT id FROM blob WHERE grp = ?1")?
-            .query_map(params![self.group()], |r| r.get(0))?
+            .prepare("SELECT id FROM blob WHERE grp = ?1 AND fresh < ?2")?
+            .query_map(params![self.group(), self.stale()], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         let kept: BTreeSet<Hash> = kept.into_iter().collect();
         for id in all.into_iter().filter(|id| !kept.contains(id)) {
@@ -1085,9 +1105,12 @@ impl<'a> Talk<'a> {
                 )
             ],
         )?;
-        if !changes.gone.is_empty() {
-            self.drop_orphans()?;
-        }
+        // Uploads that were never finished.
+        self.c().execute(
+            "DELETE FROM partial WHERE grp = ?1 AND fresh > 0 AND fresh < ?2",
+            params![self.group(), self.stale()],
+        )?;
+        self.drop_orphans()?;
         Ok(changes)
     }
 
