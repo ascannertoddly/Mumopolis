@@ -83,7 +83,10 @@ if command -v apt-get >/dev/null; then
   echo "every window on X11"
   QT_QPA_PLATFORM=xcb MUMOPOLIS_CHECK_DIALOGS=1 timeout 120 xvfb-run -a "$client" -m
   echo "every window on Wayland"
-  weston --backend=headless-backend.so --renderer=pixman --socket=wayland-test >"$work/weston.log" 2>&1 &
+  # Without a graphics card it draws in software; older versions say so differently.
+  software=--use-pixman
+  if weston --help 2>&1 | grep -q -e '--renderer='; then software=--renderer=pixman; fi
+  weston --backend=headless-backend.so "$software" --socket=wayland-test >"$work/weston.log" 2>&1 &
   compositor=$!
   for _ in $(seq 30); do test -S "$XDG_RUNTIME_DIR/wayland-test" && break; sleep 1; done
   WAYLAND_DISPLAY=wayland-test QT_QPA_PLATFORM=wayland MUMOPOLIS_CHECK_DIALOGS=1 timeout 120 "$client" -m
