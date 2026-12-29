@@ -61,6 +61,8 @@ member's old copies.
 - Server settings: public registration off, unencrypted ping replies off on
   private servers, IP-based auto-ban off (all clients arrive from localhost;
   the agent does rate limiting).
+- The server is told by its agent who each connection is, and refuses any it is
+  not told about (VOI-8).
 - Build without Ice.
 
 ## Outbound connections

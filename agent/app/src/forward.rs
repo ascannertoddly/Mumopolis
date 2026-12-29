@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use crate::roster::Roster;
+
 use bytes::{BufMut, Bytes, BytesMut};
 use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -28,12 +30,42 @@ fn untag(datagram: &Bytes) -> Option<(u16, Bytes)> {
     Some((flow, datagram.slice(2..)))
 }
 
+/// The voice server on this PC, as one member's traffic reaches it.
+#[derive(Clone)]
+pub struct Local {
+    pub address: SocketAddr,
+    pub roster: Arc<Roster>,
+    /// The member, so that the server can be told (VOI-8).
+    pub person: String,
+}
+
+impl Local {
+    /// Carry one control connection to the server, saying whose it is before
+    /// any of it arrives.
+    async fn carry<S>(&self, from: &mut S)
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let Ok(mut server) = TcpStream::connect(self.address).await else {
+            return;
+        };
+        let _ = server.set_nodelay(true);
+        let Ok(port) = server.local_addr().map(|a| a.port()) else {
+            return;
+        };
+        let Ok(_attached) = self.roster.attach(port, &self.person) else {
+            return;
+        };
+        let _ = copy_bidirectional(from, &mut server).await;
+    }
+}
+
 /// Where the client's traffic goes right now.
 #[derive(Clone)]
 pub enum Upstream {
     Offline,
     /// We are the host: the server is on this PC.
-    Server(SocketAddr),
+    Server(Local),
     Host(quinn::Connection),
 }
 
@@ -60,7 +92,7 @@ impl LocalPort {
 
 /// Mumble uses the same port number for TCP and UDP.
 async fn bind_pair() -> anyhow::Result<(TcpListener, UdpSocket)> {
-    for _ in 0..20 {
+    for _ in 0..200 {
         let tcp = TcpListener::bind("127.0.0.1:0").await?;
         if let Ok(udp) = UdpSocket::bind(tcp.local_addr()?).await {
             return Ok((tcp, udp));
@@ -69,20 +101,21 @@ async fn bind_pair() -> anyhow::Result<(TcpListener, UdpSocket)> {
     anyhow::bail!("no local port is free")
 }
 
-async fn accept(listener: TcpListener, upstream: watch::Receiver<Upstream>) {
+async fn accept(listener: TcpListener, mut upstream: watch::Receiver<Upstream>) {
     let mut streams = JoinSet::new();
-    let mut changes = upstream.clone();
     loop {
         tokio::select! {
-            // A change of host is dealt with first, so that it never cuts off
-            // a connection accepted after it.
-            biased;
-            // Dropping the streams makes the client reconnect to the new host.
-            Ok(()) = changes.changed() => streams.shutdown().await,
             Ok((client, _)) = listener.accept() => {
-                let to = upstream.borrow().clone();
+                // A change not yet acted on is for the streams before this
+                // one, which must not be dropped with them.
+                if upstream.has_changed().unwrap_or(false) {
+                    streams.shutdown().await;
+                }
+                let to = upstream.borrow_and_update().clone();
                 streams.spawn(carry(client, to));
             }
+            // Dropping the streams makes the client reconnect to the new host.
+            Ok(()) = upstream.changed() => streams.shutdown().await,
             Some(_) = streams.join_next() => {}
             else => return,
         }
@@ -93,11 +126,7 @@ async fn carry(mut client: TcpStream, to: Upstream) {
     let _ = client.set_nodelay(true);
     match to {
         Upstream::Offline => {}
-        Upstream::Server(address) => {
-            if let Ok(mut server) = TcpStream::connect(address).await {
-                let _ = copy_bidirectional(&mut client, &mut server).await;
-            }
-        }
+        Upstream::Server(server) => server.carry(&mut client).await,
         Upstream::Host(connection) => {
             if let Ok((send, recv)) = connection.open_bi().await {
                 let mut remote = tokio::io::join(recv, send);
@@ -124,7 +153,7 @@ async fn voice_to(local: Arc<UdpSocket>, to: Upstream) {
             let _ = local.recv_from(&mut buf).await;
         },
         Upstream::Server(server) => {
-            let mut flows: Flows<SocketAddr> = Flows::new(server);
+            let mut flows: Flows<SocketAddr> = Flows::new(server.address);
             loop {
                 if let Ok((len, client)) = local.recv_from(&mut buf).await {
                     let back = local.clone();
@@ -219,19 +248,16 @@ impl<K: std::hash::Hash + Eq + Copy> Flows<K> {
 
 /// The host's side of one member's Mumble traffic. Only ever run for a
 /// connection whose key is in the membership log (SEC-1).
-pub async fn serve(connection: quinn::Connection, server: SocketAddr) {
+pub async fn serve(connection: quinn::Connection, server: Local) {
     let streams = async {
         let mut tasks = JoinSet::new();
         loop {
             tokio::select! {
                 stream = connection.accept_bi() => {
                     let Ok((send, recv)) = stream else { return };
+                    let server = server.clone();
                     tasks.spawn(async move {
-                        if let Ok(mut to) = TcpStream::connect(server).await {
-                            let _ = to.set_nodelay(true);
-                            let mut from = tokio::io::join(recv, send);
-                            let _ = copy_bidirectional(&mut from, &mut to).await;
-                        }
+                        server.carry(&mut tokio::io::join(recv, send)).await;
                     });
                 }
                 Some(_) = tasks.join_next() => {}
@@ -239,7 +265,7 @@ pub async fn serve(connection: quinn::Connection, server: SocketAddr) {
         }
     };
     let datagrams = async {
-        let mut flows: Flows<u16> = Flows::new(server);
+        let mut flows: Flows<u16> = Flows::new(server.address);
         while let Ok(datagram) = connection.read_datagram().await {
             if let Some((flow, data)) = untag(&datagram) {
                 let back = connection.clone();
@@ -253,4 +279,53 @@ pub async fn serve(connection: quinn::Connection, server: SocketAddr) {
         }
     };
     tokio::join!(streams, datagrams);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use mumo_core::identity::Identity;
+    use mumo_core::membership::Log;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// ARC-4: a client that connects just as the way to the host appears must
+    /// not be dropped along with the connections from before it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn arc4_a_connection_made_as_the_host_appears_is_kept() {
+        let dir = std::env::temp_dir().join(format!("mumo-forward-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (log, _) = Log::create(&Identity::generate(), "Raid night", "Ann").unwrap();
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let link = Local {
+            address: server.local_addr().unwrap(),
+            roster: Roster::create(&dir, &log.state()).unwrap(),
+            person: "ann".to_owned(),
+        };
+        // The choice between the two is random, so try often enough.
+        for _ in 0..200 {
+            let (upstream, watching) = watch::channel(Upstream::Offline);
+            let local = LocalPort::open(watching).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            // At once, with nothing in between that would let the port's own
+            // task run first.
+            upstream.send_replace(Upstream::Server(link.clone()));
+            let client = std::net::TcpStream::connect(local.address).unwrap();
+            client.set_nonblocking(true).unwrap();
+            let mut client = TcpStream::from_std(client).unwrap();
+            client.write_all(b"hello").await.unwrap();
+            let mut heard = [0; 5];
+            let answered = async {
+                let (mut at_server, _) = server.accept().await.unwrap();
+                at_server.read_exact(&mut heard).await.unwrap();
+            };
+            tokio::time::timeout(Duration::from_secs(5), answered)
+                .await
+                .expect("the connection was dropped");
+            assert_eq!(&heard, b"hello");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

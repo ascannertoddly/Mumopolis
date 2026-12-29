@@ -225,6 +225,12 @@ QFlags< ChanACL::Perm > ChanACL::effectivePermissions(ServerUser *p, Channel *ch
 		}
 	}
 
+	// MUMOPOLIS: no rule can lock the group's creator out (VOI-10).
+	// Mumble also asks before the person is in any channel.
+	if (p->bMumopolisOwner && chan) {
+		granted |= Write;
+	}
+
 	if (granted & Write) {
 		granted |=
 			Traverse | Enter | MuteDeafen | Move | MakeChannel | LinkChannel | TextMessage | MakeTempChannel | Listen;

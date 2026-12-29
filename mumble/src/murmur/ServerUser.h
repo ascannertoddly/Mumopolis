@@ -123,6 +123,11 @@ public:
 
 	HostAddress haAddress;
 
+	// MUMOPOLIS: the member this connection is, and their role (VOI-8).
+	QString qsMumopolisPerson;
+	bool bMumopolisAdmin = false;
+	bool bMumopolisOwner = false;
+
 	/// Holds whether the user is using TCP
 	/// or UDP for voice packets.
 	///

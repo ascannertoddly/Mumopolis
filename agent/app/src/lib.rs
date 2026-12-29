@@ -11,6 +11,7 @@ mod outside;
 mod portmap;
 mod published;
 mod reach;
+mod roster;
 mod server;
 pub mod store;
 mod stun;

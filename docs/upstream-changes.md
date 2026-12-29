@@ -29,6 +29,10 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/Global.cpp`, `Database.cpp` | Never move or open Mumble's files | INS-9 |
 | `src/mumble/os_win.cpp`, `os_early_win.cpp`, `mumble.rc.in` | Our own taskbar identity, registry key and file name | INS-9 |
 | `src/mumble/MainWindow.cpp` | No `mumble://` entries in the Windows jump list | INS-9 |
+| `src/murmur/Messages.cpp`; new `Mumopolis.cpp`, `.h` | Members are who the agent says they are, and are registered | VOI-8 |
+| `src/Group.cpp`, `src/ACL.cpp`, `src/murmur/ServerUser.h` | The group's admins are server admins; the creator cannot be locked out | VOI-9, VOI-10 |
+| `src/murmur/Messages.cpp`, `Server.cpp` | No kick or ban of the creator; no address bans between agent and server | VOI-10, VOI-11 |
+| `src/murmur/Server.cpp`, `.h`, `CMakeLists.txt` | Read the agent's member list; build it | VOI-8 |
 
 `src/mumble/mumopolis/` is new code of ours. Without the agent program beside
 it, the client behaves as Mumble does.

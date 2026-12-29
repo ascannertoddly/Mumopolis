@@ -21,7 +21,8 @@ version and a purpose label.
   encrypted (A27).
 - **ID-3** Each person has a Mumble client certificate, shared by their
   devices, registered on the group's server at first connect so another member
-  cannot take their name.
+  cannot take their name. Which person a connection belongs to is decided by
+  the agent, not by the certificate or the name shown (VOI-8).
 - **ID-4** Second device: the first shows a one-time code (expires in 10
   minutes, 5 tries); a PAKE over that code protects the transfer of the person
   key, certificate, group list and settings. Audio device settings stay per

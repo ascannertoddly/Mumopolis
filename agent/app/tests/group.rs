@@ -1,6 +1,8 @@
 //! Whole agents on one PC with a real Mumble server: create, invite, approve,
 //! talk, chat, remove. Set MUMBLE_SERVER to the server program to run it.
 
+mod permissions;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

@@ -8,15 +8,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context};
+use mumo_core::membership::State;
 use rustls::pki_types::ServerName;
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
 
+use crate::roster::{self, Roster};
+
 pub struct Server {
     pub address: SocketAddr,
     /// SHA-256 of the server's certificate, which members' clients check.
     pub certificate: [u8; 32],
+    /// Who the server is told is connected (VOI-8).
+    pub roster: Arc<Roster>,
     child: Child,
     #[cfg(windows)]
     _group: mumo_windows::KillTogether,
@@ -38,6 +43,7 @@ fn settings(dir: &Path, port: u16, password: &str) -> String {
          port={port}\n\
          serverpassword={password}\n\
          database={}\n\
+         mumopolisMembers={}\n\
          bandwidth={BANDWIDTH}\n\
          users=50\n\
          allowping=false\n\
@@ -51,6 +57,7 @@ fn settings(dir: &Path, port: u16, password: &str) -> String {
          logdays=-1\n\
          sendversion=false\n",
         database.display().to_string().replace('\\', "/"),
+        roster::FILE,
     )
 }
 
@@ -60,7 +67,13 @@ impl Server {
         let _ = self.child.kill().await;
     }
 
-    pub async fn start(program: &Path, dir: &Path, password: &str) -> anyhow::Result<Self> {
+    pub async fn start(
+        program: &Path,
+        dir: &Path,
+        password: &str,
+        group: &State,
+    ) -> anyhow::Result<Self> {
+        let roster = Roster::create(dir, group)?;
         let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port();
         let ini = dir.join("server.ini");
         std::fs::write(&ini, settings(dir, port, password))?;
@@ -105,6 +118,7 @@ impl Server {
                 return Ok(Self {
                     address,
                     certificate,
+                    roster,
                     child,
                     #[cfg(windows)]
                     _group: group,

@@ -839,7 +839,8 @@ impl Agent {
                 .clone()
                 .context("this PC has no voice server program")?;
             let dir = self.store.group_dir(&group.id);
-            let server = Server::start(&program, &dir, &group.server_password).await?;
+            let state = log.as_ref().context("this group has no members")?.state();
+            let server = Server::start(&program, &dir, &group.server_password, &state).await?;
             let (endpoint, outside, spare) = self.listen(&group.id).await?;
             tasks.spawn(accept(
                 endpoint.clone(),
@@ -864,7 +865,11 @@ impl Agent {
                 ));
                 tasks.spawn(reach::answer_knocks(lookup.clone(), watched, spare));
             }
-            upstream.send_replace(Upstream::Server(server.address));
+            upstream.send_replace(Upstream::Server(forward::Local {
+                address: server.address,
+                roster: server.roster.clone(),
+                person: hex::encode(self.identity.person_id()),
+            }));
             let hosting = Box::new(Hosting {
                 server,
                 addresses: outside.addresses(&self.options.advertise),
@@ -1117,6 +1122,9 @@ impl Agent {
         }
         let state = log.state();
         session.group.ops = log.ops();
+        // VOI-9: before anyone new connects to it. A failure is reported at the
+        // end, so that it cannot stop a removal.
+        let told = hosting.server.roster.update(&state);
 
         let numbers: Vec<u64> = hosting.peers.keys().copied().collect();
         for number in numbers {
@@ -1134,7 +1142,7 @@ impl Agent {
                         sender: self.inbox.clone(),
                     };
                     let welcome = welcome(&session.group, hosting);
-                    let server = hosting.server.address;
+                    let server = local(&hosting.server, peer);
                     if let Some(peer) = hosting.peers.get_mut(&number) {
                         admit_peer(&mut session.tasks, number, peer, server, inbox);
                         peer.send(&welcome);
@@ -1156,7 +1164,7 @@ impl Agent {
         self.emit_group();
         self.tell_admins();
         self.rendezvous();
-        Ok(())
+        told.context("could not tell the voice server about the change")
     }
 
     fn chat(&mut self, channel: u32, text: &str) -> anyhow::Result<()> {
@@ -1370,13 +1378,8 @@ impl Agent {
         if member {
             let mut peer = peer;
             peer.send(&welcome(&session.group, hosting));
-            admit_peer(
-                &mut session.tasks,
-                number,
-                &mut peer,
-                hosting.server.address,
-                inbox,
-            );
+            let server = local(&hosting.server, &peer);
+            admit_peer(&mut session.tasks, number, &mut peer, server, inbox);
             hosting.peers.insert(number, peer);
         } else if peer.pending.is_some() && waiting < MAX_PENDING {
             peer.send(&ToMember::Waiting);
@@ -1877,6 +1880,15 @@ fn welcome(group: &Group, hosting: &Hosting) -> ToMember {
     }
 }
 
+/// The voice server as this member's traffic reaches it.
+fn local(server: &Server, peer: &Peer) -> forward::Local {
+    forward::Local {
+        address: server.address,
+        roster: server.roster.clone(),
+        person: hex::encode(peer.device.person),
+    }
+}
+
 /// The host's addresses as we keep them: the one that worked, then the rest.
 fn merged(worked: Option<SocketAddr>, listed: Vec<SocketAddr>) -> Vec<SocketAddr> {
     let mut known = Vec::new();
@@ -1947,7 +1959,7 @@ fn admit_peer(
     tasks: &mut JoinSet<()>,
     number: u64,
     peer: &mut Peer,
-    server: SocketAddr,
+    server: forward::Local,
     inbox: Inbox,
 ) {
     peer.pending = None;
