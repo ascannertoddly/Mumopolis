@@ -92,11 +92,27 @@ namespace {
 		return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(file);
 	}
 
+	QString ownDataDirectory() {
+		return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QLatin1String("/agent");
+	}
+
+	/// Where versions up to 0.1.44 kept it: inside Mumble's data folder.
+	QString earlierDataDirectory() {
+		return QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+							   + QLatin1String("/../../Mumble/Mumble/mumopolis"));
+	}
+
 	QString dataDirectory() {
 		const QString chosen = qEnvironmentVariable("MUMOPOLIS_DATA");
-		return chosen.isEmpty()
-				   ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QLatin1String("/mumopolis")
-				   : chosen;
+		if (!chosen.isEmpty()) {
+			return chosen;
+		}
+		// If the earlier folder could not be moved, carry on there: the keys
+		// matter more than where they are.
+		if (!QFileInfo::exists(ownDataDirectory()) && QFileInfo::exists(earlierDataDirectory())) {
+			return earlierDataDirectory();
+		}
+		return ownDataDirectory();
 	}
 
 	/// The voice server only accepts some characters in names.
@@ -112,6 +128,31 @@ void endCheck(int code) {
 	Global::get().s.mumbleQuitNormally = true;
 	Global::get().s.save();
 	std::_Exit(code);
+}
+
+void adoptEarlierData() {
+	if (!QFileInfo::exists(ownDataDirectory()) && QFileInfo::exists(earlierDataDirectory())) {
+		QDir().mkpath(QFileInfo(ownDataDirectory()).path());
+		if (!QDir().rename(earlierDataDirectory(), ownDataDirectory())) {
+			qWarning("Could not move the Mumopolis data folder; using it where it is");
+			return;
+		}
+	}
+	// Our options, in a group of their own inside Mumble's settings.
+	QSettings earlier(QLatin1String("Mumble"), QLatin1String("Mumble"));
+	earlier.beginGroup(QLatin1String("mumopolis"));
+	const QStringList keys = earlier.childKeys();
+	if (keys.isEmpty()) {
+		return;
+	}
+	QSettings ours;
+	for (const QString &key : keys) {
+		const QString name = QLatin1String("mumopolis/") + key;
+		if (!ours.contains(name)) {
+			ours.setValue(name, earlier.value(key));
+		}
+	}
+	earlier.remove(QString());
 }
 
 void askToForget() {

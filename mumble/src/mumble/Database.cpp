@@ -55,6 +55,8 @@ bool Database::findOrCreateDatabase() {
 	datapaths << qs.value(QLatin1String("InstPath")).toString();
 	datapaths.removeAll(QLatin1String(""));
 	datapaths.removeDuplicates();
+	// MUMOPOLIS: only our own folder, never a database of Mumble's (INS-9).
+	datapaths = QStringList{ Global::get().qdBasePath.absolutePath() };
 
 	// Try to find an existing database
 	for (const QString &datapath : datapaths) {

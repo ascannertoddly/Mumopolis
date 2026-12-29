@@ -22,6 +22,7 @@
 // MUMOPOLIS:
 #include "ServerHandler.h"
 #include "mumopolis/Controller.h"
+#include "mumopolis/Identity.h"
 #ifdef USE_ZEROCONF
 #	include "Zeroconf.h"
 #endif
@@ -412,12 +413,13 @@ int main(int argc, char **argv) {
 
 	// Initialize application object.
 	MumbleApplication a(argc, argv);
-	a.setApplicationName(QLatin1String("Mumble"));
-	a.setOrganizationName(QLatin1String("Mumble"));
-	a.setOrganizationDomain(QLatin1String("mumble.info"));
+	// MUMOPOLIS: our own names, so that nothing is shared with Mumble (INS-9).
+	a.setApplicationName(QLatin1String(MUMOPOLIS_NAME));
+	a.setOrganizationName(QLatin1String(MUMOPOLIS_NAME));
+	a.setOrganizationDomain(QLatin1String("ascannertoddly.github.io"));
 	a.setQuitOnLastWindowClosed(false);
 
-	a.setDesktopFileName("info.mumble.Mumble");
+	a.setDesktopFileName(MUMOPOLIS_SERVICE_NAME); // MUMOPOLIS: INS-9
 
 #ifdef Q_OS_WIN
 	a.installNativeEventFilter(&a);
@@ -429,6 +431,9 @@ int main(int argc, char **argv) {
 	if (options.quit) {
 		return options.exitCode;
 	}
+
+	// MUMOPOLIS: bring over what earlier versions kept in Mumble's folders.
+	Mumopolis::adoptEarlierData();
 
 	// MUMOPOLIS: the uninstaller asks whether to delete keys and groups (INS-4).
 	if (options.mumopolisUninstall) {
@@ -606,7 +611,8 @@ int main(int argc, char **argv) {
 		QMap< QString, QVariant > param;
 		QString rpcCommand = QString::fromStdString(*options.rpcCommand);
 		param.insert(rpcCommand, rpcCommand);
-		sent = SocketRPC::send(QLatin1String("Mumble"), QLatin1String("self"), param);
+		// MUMOPOLIS: our own single-instance channel, here and below (INS-9).
+		sent = SocketRPC::send(QLatin1String(MUMOPOLIS_NAME), QLatin1String("self"), param);
 		if (sent) {
 			return 0;
 		} else {
@@ -622,42 +628,26 @@ int main(int argc, char **argv) {
 #endif
 			bool sent = false;
 #ifdef USE_DBUS
-			QDBusInterface qdbi(QLatin1String("info.mumble.mumble"), QLatin1String("/"),
+			QDBusInterface qdbi(QLatin1String(MUMOPOLIS_SERVICE_NAME), QLatin1String("/"), // MUMOPOLIS:
 								QLatin1String("info.mumble.Mumble"));
 
 			QDBusMessage reply = qdbi.call(QLatin1String("openUrl"), QLatin1String(url.toEncoded()));
 			sent               = (reply.type() == QDBusMessage::ReplyMessage);
-
-			if (!sent) {
-				QDBusInterface qdbiLegacy(QLatin1String("net.sourceforge.mumble.mumble"), QLatin1String("/"),
-										  QLatin1String("net.sourceforge.mumble.Mumble"));
-
-				reply = qdbiLegacy.call(QLatin1String("openUrl"), QLatin1String(url.toEncoded()));
-				sent  = (reply.type() == QDBusMessage::ReplyMessage);
-			}
 #else
-			sent = SocketRPC::send(QLatin1String("Mumble"), QLatin1String("url"), param);
+			sent = SocketRPC::send(QLatin1String(MUMOPOLIS_NAME), QLatin1String("url"), param);
 #endif
 			if (sent)
 				return 0;
 		} else {
 			bool sent = false;
 #ifdef USE_DBUS
-			QDBusInterface qdbi(QLatin1String("info.mumble.mumble"), QLatin1String("/"),
+			QDBusInterface qdbi(QLatin1String(MUMOPOLIS_SERVICE_NAME), QLatin1String("/"), // MUMOPOLIS:
 								QLatin1String("info.mumble.Mumble"));
 
 			QDBusMessage reply = qdbi.call(QLatin1String("focus"));
 			sent               = (reply.type() == QDBusMessage::ReplyMessage);
-
-			if (!sent) {
-				QDBusInterface qdbiLegacy(QLatin1String("net.sourceforge.mumble.mumble"), QLatin1String("/"),
-										  QLatin1String("net.sourceforge.mumble.Mumble"));
-
-				reply = qdbiLegacy.call(QLatin1String("focus"));
-				sent  = (reply.type() == QDBusMessage::ReplyMessage);
-			}
 #else
-			sent = SocketRPC::send(QLatin1String("Mumble"), QLatin1String("focus"));
+			sent = SocketRPC::send(QLatin1String(MUMOPOLIS_NAME), QLatin1String("focus"));
 #endif
 			if (sent)
 				return 0;
@@ -853,11 +843,11 @@ int main(int argc, char **argv) {
 	new MumbleDBus(Global::get().mw);
 	new MumbleDBusLegacy(Global::get().mw);
 	QDBusConnection::sessionBus().registerObject(QLatin1String("/"), Global::get().mw);
-	QDBusConnection::sessionBus().registerService(QLatin1String("info.mumble.mumble"));
-	QDBusConnection::sessionBus().registerService(QLatin1String("net.sourceforge.mumble.mumble"));
+	// MUMOPOLIS: INS-9, not Mumble's service names.
+	QDBusConnection::sessionBus().registerService(QLatin1String(MUMOPOLIS_SERVICE_NAME));
 #endif
 
-	SocketRPC *srpc = new SocketRPC(QLatin1String("Mumble"));
+	SocketRPC *srpc = new SocketRPC(QLatin1String(MUMOPOLIS_NAME)); // MUMOPOLIS: INS-9
 
 	// MUMOPOLIS: our own name (VOI-7).
 	Global::get().l->log(Log::Information, Mumopolis::enabled() ? MainWindow::tr("Welcome to Mumopolis.")
@@ -883,7 +873,8 @@ int main(int argc, char **argv) {
 	}
 
 	if (!CertWizard::validateCert(Global::get().s.kpCertificate)) {
-		QFile qf(qdCert.absoluteFilePath(QLatin1String("MumbleAutomaticCertificateBackup.p12")));
+		// MUMOPOLIS: not Mumble's file, which holds that person's identity there.
+		QFile qf(qdCert.absoluteFilePath(QLatin1String("MumopolisAutomaticCertificateBackup.p12")));
 		if (qf.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
 			Settings::KeyPair kp = CertWizard::importCert(qf.readAll());
 			qf.close();

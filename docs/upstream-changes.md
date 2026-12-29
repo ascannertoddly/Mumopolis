@@ -25,6 +25,10 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/PipeWire.cpp` | No abort when sound is stopped as soon as it starts | QA |
 | `src/mumble/AudioConfigDialog.cpp` | No crash in Settings when there is no audio system | VOI-3 |
 | `src/mumble/main.cpp` | `MUMOPOLIS_CHECK_DIALOGS` opens every dialog and exits, for CI | QA |
+| `src/mumble/main.cpp` | Our own application name, single-instance channel, D-Bus name and certificate backup file | INS-9 |
+| `src/mumble/Global.cpp`, `Database.cpp` | Never move or open Mumble's files | INS-9 |
+| `src/mumble/os_win.cpp`, `os_early_win.cpp`, `mumble.rc.in` | Our own taskbar identity, registry key and file name | INS-9 |
+| `src/mumble/MainWindow.cpp` | No `mumble://` entries in the Windows jump list | INS-9 |
 
 `src/mumble/mumopolis/` is new code of ours. Without the agent program beside
 it, the client behaves as Mumble does.

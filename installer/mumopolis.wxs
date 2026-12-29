@@ -34,12 +34,12 @@
     <ComponentGroup Id="Programs" Directory="INSTALLFOLDER">
       <!-- Everything staged except the three programs listed below. -->
       <Files Include="$(var.Stage)\**">
-        <Exclude Files="$(var.Stage)\mumble.exe" />
+        <Exclude Files="$(var.Stage)\mumopolis.exe" />
         <Exclude Files="$(var.Stage)\mumo-agent.exe" />
       </Files>
 
       <Component>
-        <File Id="ClientExe" Source="$(var.Stage)\mumble.exe" KeyPath="yes">
+        <File Id="ClientExe" Source="$(var.Stage)\mumopolis.exe" KeyPath="yes">
           <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Mumopolis"
                     WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.exe" />
         </File>

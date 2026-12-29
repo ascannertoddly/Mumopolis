@@ -38,7 +38,7 @@ VS_VERSION_INFO VERSIONINFO
 				VALUE "FileVersion", "@PROJECT_VERSION@"
 				VALUE "ProductVersion", "@PROJECT_VERSION@"
 				VALUE "LegalCopyright", "Copyright (c) 2005-@MUMBLE_BUILD_YEAR@ The Mumble Developers"
-				VALUE "OriginalFilename", "mumble.exe"
+				VALUE "OriginalFilename", "mumopolis.exe" // MUMOPOLIS: INS-9
 				VALUE "ProductName", "Mumopolis"
 #ifdef SNAPSHOT_BUILD
 				VALUE "SpecialBuild", "Snapshot development release"
