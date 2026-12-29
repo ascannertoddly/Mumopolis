@@ -1,8 +1,8 @@
 # 03. Identity, groups and chat
 
-Use audited libraries only: Ed25519 signatures, hybrid X25519 and ML-KEM-768
-key agreement, XChaCha20-Poly1305 encryption, BLAKE3 or SHA-256 hashing, and a
-PAKE (CPace or SPAKE2) for typed codes. Every signed or encrypted object has a
+Use audited libraries only: Ed25519 signatures, hybrid key agreement (X25519
+with ML-KEM-768), authenticated encryption (XChaCha20-Poly1305), BLAKE3 or
+SHA-256 hashing, and a PAKE (CPace or SPAKE2) for typed codes. Every signed or encrypted object has a
 version and a purpose label.
 
 - **CRY-1** No key, password, nonce or salt is written into the program. Each is

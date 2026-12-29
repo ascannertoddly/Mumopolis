@@ -48,6 +48,13 @@ namespace {
 		return object.value(QLatin1String(name)).toBool();
 	}
 
+	/// A yes-or-no question whose names are shown as they are (SEC-11).
+	bool confirmed(QWidget *parent, const QString &title, const QString &question) {
+		QMessageBox box(QMessageBox::Question, title, question, QMessageBox::Yes | QMessageBox::No, parent);
+		box.setTextFormat(Qt::PlainText);
+		return box.exec() == QMessageBox::Yes;
+	}
+
 	QJsonValue row(qint64 value) {
 		return QJsonValue(static_cast< double >(value));
 	}
@@ -517,8 +524,7 @@ MessageWidget *Chats::widgetFor(const QJsonObject &message) {
 	});
 	connect(widget, &MessageWidget::deleteWanted, this, [this](const QJsonObject &doomed) {
 		const qint64 at = number(doomed, "row");
-		if (QMessageBox::question(window(), tr("Delete message"), tr("Delete this message for everyone?"))
-			== QMessageBox::Yes) {
+		if (confirmed(window(), tr("Delete message"), tr("Delete this message for everyone?"))) {
 			command("delete", { { QLatin1String("row"), row(at) } });
 		}
 	});
@@ -650,7 +656,7 @@ void Chats::attach() {
 
 void Chats::sendPicture(const QImage &pasted) {
 	if (pasted.isNull() || m_current.isEmpty()
-		|| QMessageBox::question(window(), tr("Send a picture"), tr("Send the pasted picture?")) != QMessageBox::Yes) {
+		|| !confirmed(window(), tr("Send a picture"), tr("Send the pasted picture?"))) {
 		return;
 	}
 	QByteArray png;
@@ -729,9 +735,8 @@ void Chats::listMenu(const QPoint &where) {
 			command("rename_channel", { { QLatin1String("conversation"), id }, { QLatin1String("name"), name } });
 		}
 	} else if (chosen == remove
-			   && QMessageBox::question(window(), tr("Delete channel"),
-										tr("Delete \"%1\" and its messages for everyone?").arg(field(entry, "name")))
-					  == QMessageBox::Yes) {
+			   && confirmed(window(), tr("Delete channel"),
+							tr("Delete \"%1\" and its messages for everyone?").arg(field(entry, "name")))) {
 		command("delete_channel", { { QLatin1String("conversation"), id } });
 	}
 }

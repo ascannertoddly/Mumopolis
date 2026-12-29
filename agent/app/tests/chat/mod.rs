@@ -100,6 +100,61 @@ fn a_picture(path: &std::path::Path) {
         .unwrap();
 }
 
+fn contains(data: &[u8], wanted: &[u8]) -> bool {
+    data.windows(wanted.len()).any(|w| w == wanted)
+}
+
+/// Whether any file under `dir` holds these bytes.
+fn on_disk(dir: &std::path::Path, wanted: &[u8]) -> bool {
+    std::fs::read_dir(dir).unwrap().flatten().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            on_disk(&path, wanted)
+        } else {
+            std::fs::read(path).is_ok_and(|data| contains(&data, wanted))
+        }
+    })
+}
+
+/// How many places in the memory of the voice servers run from under `root`
+/// hold these bytes.
+#[cfg(target_os = "linux")]
+fn in_server_memory(root: &std::path::Path, wanted: &[u8]) -> usize {
+    use std::io::{Read, Seek, SeekFrom};
+    let root = root.to_string_lossy();
+    let mut servers = 0;
+    let mut found = 0;
+    for process in std::fs::read_dir("/proc").unwrap().flatten() {
+        let dir = process.path();
+        let command = std::fs::read(dir.join("cmdline")).unwrap_or_default();
+        if !contains(&command, root.as_bytes()) || !contains(&command, b"server.ini") {
+            continue;
+        }
+        servers += 1;
+        let maps = std::fs::read_to_string(dir.join("maps")).unwrap();
+        let mut memory = std::fs::File::open(dir.join("mem")).unwrap();
+        for line in maps.lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(range), Some(access)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            // Only what the server could have written.
+            if !access.starts_with("rw") {
+                continue;
+            }
+            let (start, end) = range.split_once('-').unwrap();
+            let start = u64::from_str_radix(start, 16).unwrap();
+            let end = u64::from_str_radix(end, 16).unwrap();
+            let mut data = vec![0; usize::try_from(end - start).unwrap()];
+            if memory.seek(SeekFrom::Start(start)).is_ok() && memory.read_exact(&mut data).is_ok() {
+                found += data.windows(wanted.len()).filter(|w| *w == wanted).count();
+            }
+        }
+    }
+    assert!(servers > 0, "no voice server to look at");
+    found
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cht_m2_chat_between_agents() {
     let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
@@ -266,6 +321,33 @@ async fn cht_m2_chat_between_agents() {
         );
     }
 
+    // SEC-7 and SEC-8: what was said is neither readable on either disk nor in
+    // the voice server's memory. Each search is first shown to find something.
+    assert!(on_disk(&root, b"Raid night"));
+    for said in ["raid at eight", "just for you", "are you there"] {
+        assert!(!on_disk(&root, said.as_bytes()), "readable on disk");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // The server keeps names as UTF-16, so a text it had handled could
+        // be in either form.
+        let wide =
+            |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        assert!(
+            in_server_memory(&root, &wide("Raid night")) + in_server_memory(&root, &wide("Ann"))
+                > 0
+        );
+        for said in ["raid at eight", "just for you", "are you there"] {
+            for form in [said.as_bytes().to_vec(), wide(said)] {
+                assert_eq!(
+                    in_server_memory(&root, &form),
+                    0,
+                    "the voice server saw a message"
+                );
+            }
+        }
+    }
+
     // CHT-16: channels, and who may make them.
     ann.send(Command::CreateChannel {
         name: "strategy".into(),
@@ -332,5 +414,90 @@ async fn cht_m2_chat_between_agents() {
 
     ann.stop().await;
     bob.stop().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Join as `name` and wait to be let in.
+async fn join(ann: &mut Node, newcomer: &mut Node, name: &str) {
+    let link = ann.invite().await;
+    newcomer
+        .send(Command::Join {
+            link,
+            my_name: name.to_owned(),
+        })
+        .await;
+    let request = ann
+        .until("a request", |e| match e {
+            Event::Pending { mut people } if !people.is_empty() => Some(people.remove(0)),
+            _ => None,
+        })
+        .await;
+    ann.send(Command::Approve {
+        device: request.device,
+    })
+    .await;
+    newcomer.voice().await;
+}
+
+/// The M2 exit test: a member who was away gets a direct message although its
+/// sender has gone offline since.
+#[tokio::test(flavor = "multi_thread")]
+async fn cht13_a_message_outlasts_its_senders_connection() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-exit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut ann = start(root.join("ann"), &server);
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let (group, _) = ann.group("Raid night").await;
+    let mut carl = start(root.join("carl"), &server);
+    join(&mut ann, &mut carl, "Carl").await;
+    let carl_dir = carl.stop().await;
+
+    let mut bob = start(root.join("bob"), &server);
+    join(&mut ann, &mut bob, "Bob").await;
+    ann.send(Command::Open {
+        group: group.clone(),
+    })
+    .await;
+    let carl_person = ann
+        .members(3)
+        .await
+        .into_iter()
+        .find_map(|(name, person)| (name == "Carl").then_some(person))
+        .unwrap();
+    bob.send(Command::Direct {
+        person: carl_person,
+    })
+    .await;
+    let direct = bob
+        .until("a direct chat", |e| match e {
+            Event::Opened { conversation } => Some(conversation),
+            _ => None,
+        })
+        .await;
+    bob.say(&direct, "see you tomorrow").await;
+    // The host has it once Bob is told it was sent.
+    bob.message("sent", |m| m.state == "sent").await;
+    bob.stop().await;
+
+    let mut carl = start(carl_dir, &server);
+    carl.send(Command::Open {
+        group: group.clone(),
+    })
+    .await;
+    let got = carl.said("see you tomorrow").await;
+    assert_eq!(got.name, "Bob");
+    let history = carl.history(&got.conversation).await;
+    assert_eq!(texts(&history), ["see you tomorrow"]);
+
+    ann.stop().await;
+    carl.stop().await;
     let _ = std::fs::remove_dir_all(&root);
 }

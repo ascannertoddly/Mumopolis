@@ -18,6 +18,11 @@ allow = [
     "Zlib",
 ]
 private = { ignore = true }
+# SQLCipher (the chat database, CHT-11) carries SQLite, which is in the public
+# domain ("blessing"), and LibTomCrypt, under WTFPL or the public domain.
+exceptions = [
+    { crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] },
+]
 
 [bans]
 wildcards = "deny"
