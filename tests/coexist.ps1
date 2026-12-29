@@ -24,9 +24,15 @@ function Snapshot {
     ForEach-Object { Get-ChildItem $_ -Recurse -File -Force } |
     Where-Object { -not $_.FullName.StartsWith($earlier) } |
     ForEach-Object {
-      # Mumble may have a file open.
-      $stream = [IO.File]::Open($_.FullName, "Open", "Read", "ReadWrite, Delete")
-      try { "$($_.FullName) $((Get-FileHash -InputStream $stream).Hash)" } finally { $stream.Close() }
+      # Mumble may have a file open, and keeps mumble.lock to itself: of that
+      # one only its presence and time can be compared.
+      $file = $_
+      try {
+        $stream = [IO.File]::Open($file.FullName, "Open", "Read", "ReadWrite, Delete")
+        try { "$($file.FullName) $((Get-FileHash -InputStream $stream).Hash)" } finally { $stream.Close() }
+      } catch [IO.IOException] {
+        "$($file.FullName) locked $($file.LastWriteTimeUtc.Ticks)"
+      }
     }
   $keys = Get-ChildItem "HKCU:\Software\Mumble" -Recurse -ErrorAction SilentlyContinue |
     Where-Object { -not $_.Name.EndsWith("\mumopolis") } |
