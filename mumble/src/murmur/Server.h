@@ -17,6 +17,7 @@
 #include "Ban.h"
 #include "ChannelListenerManager.h"
 #include "DBWrapper.h"
+#include "Mumopolis.h" // MUMOPOLIS:
 #include "HostAddress.h"
 #include "Mumble.pb.h"
 #include "MumbleProtocol.h"
@@ -337,6 +338,14 @@ public:
 	std::vector< Ban > m_bans;
 
 	DBWrapper m_dbWrapper;
+
+	// MUMOPOLIS: the group's members (VOI-8). The code is in Mumopolis.cpp.
+	MumopolisRoster m_mumopolis;
+	void mumopolisStart();
+	void mumopolisRefresh();
+	bool mumopolisIsOwner(const ServerUser &user);
+	QString mumopolisName(const QString &wanted, int ownID);
+	int mumopolisAuthenticate(ServerUser &user, const QString &password);
 
 	void addListener(QHash< ServerUser *, VolumeAdjustment > &listeners, ServerUser &user, const Channel &channel);
 	void processMsg(ServerUser *u, Mumble::Protocol::AudioData audioData, AudioReceiverBuffer &buffer,

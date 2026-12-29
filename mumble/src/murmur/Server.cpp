@@ -281,6 +281,7 @@ Server::Server(unsigned int snum, const ::mumble::db::ConnectionParameter &conne
 			initZeroconf();
 #endif
 		initRegister();
+		mumopolisStart(); // MUMOPOLIS: VOI-8
 	}
 }
 
@@ -1455,8 +1456,11 @@ void Server::newClient() {
 			m_dbWrapper.saveBans(iServerNum, m_bans);
 		}
 
+		// MUMOPOLIS: friends all arrive from this PC's own address, so an
+		// address ban would shut out everyone (VOI-11).
+		const bool fromAgent = m_mumopolis.active() && adr.isLoopback();
 		for (const Ban &ban : m_bans) {
-			if (ban.hasValidIP() && ban.haAddress.match(ha, static_cast< unsigned int >(ban.iMask))) {
+			if (!fromAgent && ban.hasValidIP() && ban.haAddress.match(ha, static_cast< unsigned int >(ban.iMask))) {
 				log(QString("Ignoring connection: %1, Reason: %2, Username: %3, Hash: %4 (Server ban)")
 						.arg(addressToString(sock->peerAddress(), sock->peerPort()), ban.qsReason, ban.qsUsername,
 							 ban.qsHash));
@@ -1595,7 +1599,8 @@ void Server::encrypted() {
 		}
 
 		for (const Ban &ban : m_bans) {
-			if (ban.qsHash == uSource->qsHash) {
+			// MUMOPOLIS: the creator cannot be shut out (VOI-10).
+			if (ban.qsHash == uSource->qsHash && !mumopolisIsOwner(*uSource)) {
 				log(uSource, QString("Certificate hash is banned: %1, Username: %2, Reason: %3.")
 								 .arg(ban.qsHash, ban.qsUsername, ban.qsReason));
 				uSource->rejectConnection();

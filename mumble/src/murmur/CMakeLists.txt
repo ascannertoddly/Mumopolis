@@ -24,6 +24,8 @@ add_library(mumble_server_object_lib OBJECT
 	"Cert.cpp"
 	"LegacyPasswordHash.cpp"
 	"Messages.cpp"
+	"Mumopolis.cpp" # MUMOPOLIS: VOI-8
+	"Mumopolis.h"
 	"Meta.cpp"
 	"Meta.h"
 	"PBKDF2.cpp"
