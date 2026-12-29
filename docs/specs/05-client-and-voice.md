@@ -28,3 +28,12 @@ Test each against the upstream client before release:
   screens, which non-technical users do not need.
 - **VOI-7** Use the Mumopolis name and icon, not Mumble's, and credit Mumble in
   the About dialog.
+
+## Chat window
+
+- **UI-1** Chat is part of the main window. The list of channels and private
+  chats is a column on the right, the messages fill the space to its left.
+- **UI-2** "Pop out chat" moves all chats into their own window. Closing it
+  keeps the app running, and the menu brings it back.
+- **UI-3** Settings and things rarely used are in menus, leaving the window for
+  chatting and voice. The limit for waiting messages is under advanced settings.
