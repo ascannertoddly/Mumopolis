@@ -358,6 +358,15 @@ set(MUMBLE_SOURCES
 	"${CMAKE_SOURCE_DIR}/themes/DefaultTheme.qrc"
 )
 
+# MUMOPOLIS: the Windows build merges sources into one unit, where the small
+# file-local helpers of the chat sources would collide.
+set_source_files_properties(
+	"mumopolis/ChatDialogs.cpp"
+	"mumopolis/ChatWidgets.cpp"
+	"mumopolis/Chats.cpp"
+	PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE
+)
+
 add_library(smallft STATIC "${3RDPARTY_DIR}/smallft/smallft.cpp")
 target_include_directories(smallft PUBLIC "${3RDPARTY_DIR}/smallft")
 target_disable_warnings(smallft)
