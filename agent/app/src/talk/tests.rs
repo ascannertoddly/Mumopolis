@@ -132,7 +132,13 @@ impl Group {
         let (messages, _) = self.talk(n).messages(conv, None, 200).unwrap();
         messages
             .into_iter()
-            .map(|m| if m.deleted { "(deleted)".into() } else { m.text })
+            .map(|m| {
+                if m.deleted {
+                    "(deleted)".into()
+                } else {
+                    m.text
+                }
+            })
             .collect()
     }
 
@@ -179,7 +185,12 @@ fn cht13_a_direct_message_waits_for_its_recipient_however_long() {
     g.settle(&[1]);
     assert_eq!(g.state_of(1, to_two), ["sent"]);
     // The host cannot read it, and keeps it through its own expiry.
-    assert!(g.talk(HOST).conversations().unwrap().iter().all(|c| c.kind != "direct"));
+    assert!(g
+        .talk(HOST)
+        .conversations()
+        .unwrap()
+        .iter()
+        .all(|c| c.kind != "direct"));
     g.now += 800 * DAY_MS;
     g.talk(HOST).expire(1).unwrap();
     g.talk(1).expire(365).unwrap();
@@ -203,7 +214,12 @@ fn cht6_a_private_chat_stays_among_its_members() {
     g.settle(&[1, 2, 3]);
     assert_eq!(g.texts(0, chat), ["secret"]);
     assert_eq!(g.texts(2, chat), ["secret"]);
-    assert!(g.talk(3).conversations().unwrap().iter().all(|c| c.name != "Plans"));
+    assert!(g
+        .talk(3)
+        .conversations()
+        .unwrap()
+        .iter()
+        .all(|c| c.name != "Plans"));
     g.say(2, chat, "ok");
     g.settle(&[1, 2, 3]);
     assert_eq!(g.texts(1, chat), ["secret", "ok"]);

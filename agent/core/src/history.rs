@@ -177,9 +177,10 @@ impl Post {
                 Content::StickerAdd { name, .. } => check_name(name).is_ok(),
                 _ => true,
             }
-            && self.content.picture().is_none_or(|p| {
-                p.size as usize <= MAX_BLOB && p.width <= 8192 && p.height <= 8192
-            });
+            && self
+                .content
+                .picture()
+                .is_none_or(|p| p.size as usize <= MAX_BLOB && p.width <= 8192 && p.height <= 8192);
         ok.then_some(()).ok_or(Error::TooLarge)
     }
 }

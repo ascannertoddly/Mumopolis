@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 pub use db::Db;
 pub use sync::Sync;
-pub use view::{Conversation, MessageView, Picture, Reaction, Reply, Sticker};
+pub use view::{mentions, Conversation, MessageView, Picture, Reaction, Reply, Sticker};
 
 /// CHT-14: how much a host holds for people who are away, unless its owner
 /// says otherwise.
@@ -120,6 +120,14 @@ pub struct Changes {
 }
 
 impl Changes {
+    pub fn add(&mut self, other: Self) {
+        self.new.extend(other.new);
+        self.updated.extend(other.updated);
+        self.gone.extend(other.gone);
+        self.lists |= other.lists;
+        self.pictures.extend(other.pictures);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.new.is_empty()
             && self.updated.is_empty()
@@ -183,7 +191,13 @@ impl<'a> Talk<'a> {
             "INSERT INTO head(grp, channel, device, seq, id) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(grp, channel, device) DO UPDATE SET seq = ?4, id = ?5
              WHERE seq < ?4",
-            params![self.group(), head.channel, head.device, stamp(head.seq), head.id],
+            params![
+                self.group(),
+                head.channel,
+                head.device,
+                stamp(head.seq),
+                head.id
+            ],
         )?;
         Ok(())
     }
@@ -232,7 +246,12 @@ impl<'a> Talk<'a> {
     ) -> anyhow::Result<()> {
         self.c().execute(
             "INSERT OR IGNORE INTO chat(grp, conv, name, members) VALUES (?1, ?2, ?3, ?4)",
-            params![self.group(), conv.key(), name, crypto::encode(&members.to_vec())],
+            params![
+                self.group(),
+                conv.key(),
+                name,
+                crypto::encode(&members.to_vec())
+            ],
         )?;
         Ok(())
     }
@@ -247,7 +266,9 @@ impl<'a> Talk<'a> {
 
     /// CHT-6: a private chat among a few members.
     pub fn start_chat(&self, name: &str, others: &[PersonId]) -> anyhow::Result<Conv> {
-        check_name(name).ok().context("give the chat a short name")?;
+        check_name(name)
+            .ok()
+            .context("give the chat a short name")?;
         let state = self.log.state();
         let me = self.me.person_id();
         let mut members: Vec<PersonId> = others.iter().copied().filter(|p| *p != me).collect();
@@ -341,15 +362,14 @@ impl<'a> Talk<'a> {
             "that cannot be posted there"
         );
         self.writable(conv, &state)?;
-        if matches!(
-            post.content,
-            Content::Sticker(_) | Content::StickerAdd { .. }
-        ) && matches!(post.content, Content::StickerAdd { .. })
-        {
+        if matches!(post.content, Content::StickerAdd { .. }) {
             ensure!(state.custom_stickers, "custom stickers are turned off here");
         }
         if let (Some(reference), Some(data)) = (post.content.picture(), &picture) {
-            ensure!(history::blob_id(data) == reference.id, "the picture does not match");
+            ensure!(
+                history::blob_id(data) == reference.id,
+                "the picture does not match"
+            );
             self.save_blob(&reference.id, data, false)?;
             if !self.hosting {
                 self.c().execute(
@@ -415,10 +435,14 @@ impl<'a> Talk<'a> {
             }
             post.check().context("that is too long")?;
             let post = crypto::encode(&post);
-            self.c()
-                .execute("UPDATE queued SET post = ?1 WHERE row = ?2", params![post, entry])?;
-            self.c()
-                .execute("UPDATE message SET post = ?1 WHERE row = ?2", params![post, row])?;
+            self.c().execute(
+                "UPDATE queued SET post = ?1 WHERE row = ?2",
+                params![post, entry],
+            )?;
+            self.c().execute(
+                "UPDATE message SET post = ?1 WHERE row = ?2",
+                params![post, row],
+            )?;
             changes.updated.insert(row);
         } else {
             self.c()
@@ -477,7 +501,8 @@ impl<'a> Talk<'a> {
     /// Sign and seal everything waiting, now that the group is up to date.
     pub fn flush(&self) -> anyhow::Result<Changes> {
         let mut changes = Changes::default();
-        let waiting: Vec<(i64, Vec<u8>, Vec<u8>, i64, Option<i64>)> = self
+        type Queued = (i64, Vec<u8>, Vec<u8>, i64, Option<i64>);
+        let waiting: Vec<Queued> = self
             .c()
             .prepare(
                 "SELECT row, conv, post, sent, message FROM queued WHERE grp = ?1 ORDER BY row",
@@ -546,8 +571,7 @@ impl<'a> Talk<'a> {
                     .into_iter()
                     .filter(|p| state.members.contains_key(p))
                     .collect();
-                let signed =
-                    history::sign_private(self.log, self.me, chat, sent, post.clone())?;
+                let signed = history::sign_private(self.log, self.me, chat, sent, post.clone())?;
                 let id = signed.id();
                 self.first_time(&id)?;
                 for recipient in &recipients {
@@ -895,6 +919,72 @@ impl<'a> Talk<'a> {
         Ok(())
     }
 
+    /// CHT-12: choose this person's picture, for this group only or for all.
+    /// `None` removes the choice.
+    pub fn set_profile(&self, this_group: bool, picture: Option<&[u8]>) -> anyhow::Result<()> {
+        let group = if this_group { self.group() } else { [0; 32] };
+        match picture {
+            Some(data) => self.c().execute(
+                "INSERT INTO profile(grp, data) VALUES (?1, ?2)
+                 ON CONFLICT(grp) DO UPDATE SET data = ?2",
+                params![group, data],
+            )?,
+            None => self
+                .c()
+                .execute("DELETE FROM profile WHERE grp = ?1", params![group])?,
+        };
+        Ok(())
+    }
+
+    /// The picture chosen for this group, and whether only for this one.
+    pub fn profile(&self) -> anyhow::Result<Option<(Vec<u8>, bool)>> {
+        for (group, only) in [(self.group(), true), ([0; 32], false)] {
+            let data: Option<Vec<u8>> = self
+                .c()
+                .query_row(
+                    "SELECT data FROM profile WHERE grp = ?1",
+                    params![group],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(data) = data {
+                return Ok(Some((data, only)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Tell the group about this person's picture, if it has not the one
+    /// chosen. The chosen bytes are square PNGs made by this app.
+    pub fn publish_profile(&self) -> anyhow::Result<Changes> {
+        let wanted = self.profile()?.map(|p| p.0);
+        let shown = self
+            .avatars()?
+            .into_iter()
+            .find(|(person, _)| *person == self.me.person_id());
+        let shown = match &shown {
+            Some((_, blob)) => self.picture(blob)?,
+            None => None,
+        };
+        if wanted == shown {
+            return Ok(Changes::default());
+        }
+        let (reference, sealed) = match wanted {
+            Some(data) => {
+                let (blob, sealed) =
+                    history::seal_picture(&data, history::PictureKind::Png, 256, 256)?;
+                (Some(blob), Some(sealed))
+            }
+            None => (None, None),
+        };
+        let post = Post {
+            reply_to: None,
+            mentions: Vec::new(),
+            content: Content::Avatar(reference),
+        };
+        self.queue(Conv::Channel(META), post, sealed)
+    }
+
     /// Forget pictures that nothing refers to any more.
     pub(crate) fn drop_orphans(&self) -> anyhow::Result<()> {
         let mut kept: Vec<Hash> = Vec::new();
@@ -989,7 +1079,10 @@ impl<'a> Talk<'a> {
              (SELECT id FROM message WHERE grp = ?1 AND id IS NOT NULL) AND sent < ?2",
             params![
                 self.group(),
-                stamp(self.now.saturating_sub(u64::from(group_days.max(1)) * DAY_MS))
+                stamp(
+                    self.now
+                        .saturating_sub(u64::from(group_days.max(1)) * DAY_MS)
+                )
             ],
         )?;
         if !changes.gone.is_empty() {
@@ -1003,11 +1096,17 @@ impl<'a> Talk<'a> {
     pub fn members_changed(&self) -> anyhow::Result<Changes> {
         let mut changes = Changes::default();
         let state = self.log.state();
-        for table_column in [("held", "recipient"), ("receipt", "owner"), ("unsent", "recipient")] {
+        for table_column in [
+            ("held", "recipient"),
+            ("receipt", "owner"),
+            ("unsent", "recipient"),
+        ] {
             let (table, column) = table_column;
             let people: Vec<PersonId> = self
                 .c()
-                .prepare(&format!("SELECT DISTINCT {column} FROM {table} WHERE grp = ?1"))?
+                .prepare(&format!(
+                    "SELECT DISTINCT {column} FROM {table} WHERE grp = ?1"
+                ))?
                 .query_map(params![self.group()], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             for person in people {

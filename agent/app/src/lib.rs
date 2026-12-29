@@ -6,6 +6,7 @@ pub mod control;
 mod extip;
 mod forward;
 mod lookup;
+mod media;
 pub mod net;
 mod outside;
 mod portmap;

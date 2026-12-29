@@ -4,10 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::chat::Envelope;
-use crate::history::{self, ChannelMessage, MessageId, Receipt};
-use crate::membership::ChannelId;
 use crate::crypto::{self, Hash};
+use crate::history::{self, ChannelMessage, MessageId, Receipt};
 use crate::identity::{DeviceCert, DeviceId, PersonId};
+use crate::membership::ChannelId;
 use crate::membership::SignedOp;
 use crate::Result;
 
@@ -34,7 +34,9 @@ pub const CHUNK: usize = 256 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Ask {
     /// What do you have beyond this?
-    Pull { heads: Vec<Head> },
+    Pull {
+        heads: Vec<Head>,
+    },
     /// What I wrote that you do not have.
     Push {
         messages: Vec<ChannelMessage>,
@@ -44,7 +46,10 @@ pub enum Ask {
     Ack(Vec<Receipt>),
     /// I have these receipts for what I sent.
     Seen(Vec<[u8; 16]>),
-    BlobGet { id: Hash, offset: u32 },
+    BlobGet {
+        id: Hash,
+        offset: u32,
+    },
     BlobPut {
         id: Hash,
         offset: u32,
@@ -80,7 +85,11 @@ pub enum Answer {
         total: u32,
         data: Vec<u8>,
     },
-    BlobStored { id: Hash, next: u32, full: bool },
+    BlobStored {
+        id: Hash,
+        next: u32,
+        full: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,6 +150,8 @@ pub enum ToMember {
         tunnel: Option<String>,
     },
     Ops(Vec<SignedOp>),
+    /// The whole log, to replace the member's: a change of theirs was refused.
+    Log(Vec<SignedOp>),
     /// People waiting for approval. Sent to admins only.
     Pending(Vec<Pending>),
     Chat(Envelope),

@@ -206,10 +206,10 @@ impl Talk<'_> {
                 "SELECT bytes, picture FROM wire WHERE grp = ?1 AND channel = ?2 AND device = ?3
                  AND seq > ?4 ORDER BY seq LIMIT 100",
             )?;
-            let rows = statement.query_map(
-                params![self.group(), channel, me, stamp(beyond)],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<Hash>>(1)?)),
-            )?;
+            let rows = statement
+                .query_map(params![self.group(), channel, me, stamp(beyond)], |r| {
+                    Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<Hash>>(1)?))
+                })?;
             for row in rows {
                 let (bytes, picture) = row?;
                 // Nothing may overtake a message whose picture is not there.
@@ -242,10 +242,12 @@ impl Talk<'_> {
             size += bytes.len();
             envelopes.push(crypto::decode::<Envelope>(&bytes, BATCH)?);
         }
-        Ok((!messages.is_empty() || !envelopes.is_empty()).then_some(Ask::Push {
-            messages,
-            envelopes,
-        }))
+        Ok(
+            (!messages.is_empty() || !envelopes.is_empty()).then_some(Ask::Push {
+                messages,
+                envelopes,
+            }),
+        )
     }
 
     fn next_download(&self, sync: &mut Sync, wanted: &[Hash]) -> anyhow::Result<Option<Ask>> {
@@ -525,7 +527,8 @@ impl Talk<'_> {
     pub(crate) fn hold_own(&self, changes: &mut Changes) -> anyhow::Result<()> {
         let limit = self.held_limit()?;
         let me = self.me.person_id();
-        let waiting: Vec<([u8; 16], PersonId, Vec<u8>, Option<Hash>, i64)> = self
+        type Unheld = ([u8; 16], PersonId, Vec<u8>, Option<Hash>, i64);
+        let waiting: Vec<Unheld> = self
             .c()
             .prepare(
                 "SELECT envelope, recipient, bytes, picture, message FROM unsent
@@ -601,8 +604,7 @@ impl Talk<'_> {
                 let limit = self.held_limit()?;
                 let state = self.log.state();
                 for envelope in envelopes.iter().take(BATCH_ITEMS) {
-                    let fine =
-                        envelope.check().is_ok() && state.members.contains_key(&envelope.to);
+                    let fine = envelope.check().is_ok() && state.members.contains_key(&envelope.to);
                     if fine && envelope.to == self.me.person_id() {
                         if self.apply_envelope(envelope, &mut changes)? {
                             for picture in &envelope.blobs {
@@ -678,7 +680,12 @@ impl Talk<'_> {
     fn keep_receipt(&self, owner: &PersonId, receipt: &Receipt) -> anyhow::Result<()> {
         self.c().execute(
             "INSERT OR REPLACE INTO receipt(grp, envelope, owner, bytes) VALUES (?1, ?2, ?3, ?4)",
-            params![self.group(), receipt.envelope, owner, crypto::encode(receipt)],
+            params![
+                self.group(),
+                receipt.envelope,
+                owner,
+                crypto::encode(receipt)
+            ],
         )?;
         Ok(())
     }
@@ -774,10 +781,11 @@ impl Talk<'_> {
                 messages.push(crypto::decode::<ChannelMessage>(&bytes, BATCH)?);
             }
         }
-        let mut statement = self.c().prepare(
-            "SELECT bytes FROM held WHERE grp = ?1 AND recipient = ?2 ORDER BY rowid",
-        )?;
-        let rows = statement.query_map(params![self.group(), person], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut statement = self
+            .c()
+            .prepare("SELECT bytes FROM held WHERE grp = ?1 AND recipient = ?2 ORDER BY rowid")?;
+        let rows =
+            statement.query_map(params![self.group(), person], |r| r.get::<_, Vec<u8>>(0))?;
         for bytes in rows {
             let bytes = bytes?;
             if size >= BATCH || envelopes.len() >= BATCH_ITEMS {

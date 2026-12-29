@@ -3,6 +3,7 @@
 //! members from the same operations in any order of arrival.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,8 @@ impl KeyShare {
     }
 }
 
+// Admissions carry whole keys; there are never many of these in memory.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     /// The first operation. Its author is the creator and root of trust.
@@ -326,6 +329,9 @@ struct Node {
 pub struct Log {
     group: GroupId,
     nodes: BTreeMap<OpId, Node>,
+    /// Worked out once per change: every chat message asks.
+    state: OnceLock<State>,
+    keys: OnceLock<(DeviceId, BTreeMap<KeyId, Key>)>,
 }
 
 impl Log {
@@ -354,6 +360,8 @@ impl Log {
         let mut log = Self {
             group,
             nodes: BTreeMap::new(),
+            state: OnceLock::new(),
+            keys: OnceLock::new(),
         };
         log.merge(ops)?;
         if !log.nodes.contains_key(&group) {
@@ -446,6 +454,7 @@ impl Log {
                 }
                 return Err(Error::Malformed);
             }
+            self.forget();
             for id in ready {
                 let (signed, body) = waiting.remove(&id).expect("listed above");
                 let mut depth = 0;
@@ -471,6 +480,11 @@ impl Log {
         Ok(added.len())
     }
 
+    fn forget(&mut self) {
+        self.state.take();
+        self.keys.take();
+    }
+
     fn heads(&self) -> Vec<OpId> {
         let mut heads: BTreeSet<OpId> = self.nodes.keys().copied().collect();
         for node in self.nodes.values() {
@@ -486,7 +500,7 @@ impl Log {
     }
 
     pub fn state(&self) -> State {
-        self.replay().finish()
+        self.state.get_or_init(|| self.replay().finish()).clone()
     }
 
     fn replay(&self) -> Replay {
@@ -743,6 +757,16 @@ impl Log {
 
     /// Every group key this device was given, current and earlier (CHT-5).
     pub fn keys(&self, identity: &Identity) -> BTreeMap<KeyId, Key> {
+        let device = identity.device_id();
+        let (kept_for, kept) = self.keys.get_or_init(|| (device, self.open_keys(identity)));
+        if *kept_for == device {
+            kept.clone()
+        } else {
+            self.open_keys(identity)
+        }
+    }
+
+    fn open_keys(&self, identity: &Identity) -> BTreeMap<KeyId, Key> {
         let mut keys: BTreeMap<KeyId, Key> = self
             .shares()
             .filter_map(|share| share.open(identity).map(|key| (share.key_id, key)))
@@ -792,9 +816,9 @@ impl Log {
             Action::Create { creator_name, .. } if n.body.author.device == *device => {
                 Some((n.body.author.person, creator_name.clone()))
             }
-            Action::Admit { name, device: d, .. } if d.device == *device => {
-                Some((d.person, name.clone()))
-            }
+            Action::Admit {
+                name, device: d, ..
+            } if d.device == *device => Some((d.person, name.clone())),
             _ => None,
         })
     }
@@ -828,6 +852,7 @@ impl Log {
         // that the caller learns about refusals.
         if !self.allowed(Some(&before), &id) {
             self.nodes.remove(&id);
+            self.forget();
             return Err(Error::NotAllowed("you may not make that change"));
         }
         Ok(op)
@@ -917,6 +942,7 @@ impl Log {
             for id in added {
                 self.nodes.remove(&id);
             }
+            self.forget();
         }
         result
     }

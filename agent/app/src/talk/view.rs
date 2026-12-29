@@ -36,7 +36,6 @@ pub struct Reply {
     pub text: String,
 }
 
-/// No `Debug`: message text is never logged.
 #[derive(Clone, Serialize)]
 pub struct MessageView {
     pub conversation: String,
@@ -59,6 +58,13 @@ pub struct MessageView {
     /// Of our own: "queued", "host_full", "sent", "delivered" or "failed".
     pub state: &'static str,
     pub can_delete: bool,
+}
+
+/// Message text is never logged, so this says only which message it is.
+impl std::fmt::Debug for MessageView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "MessageView(row {})", self.row)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -142,7 +148,7 @@ impl Talk<'_> {
             .map_or_else(|| "Someone".to_owned(), |name| format!("{name} (left)"))
     }
 
-    fn picture_info(&self, blob: &BlobRef) -> anyhow::Result<Picture> {
+    pub(crate) fn picture_info(&self, blob: &BlobRef) -> anyhow::Result<Picture> {
         Ok(Picture {
             id: hex::encode(blob.id),
             width: blob.width,
@@ -197,10 +203,9 @@ impl Talk<'_> {
                 "SELECT actor, post FROM effect WHERE grp = ?1 AND target = ?2 AND conv = ?3
                  ORDER BY sent, rowid",
             )?;
-            let rows = statement.query_map(
-                params![self.group(), id, stored.conv.key()],
-                |r| Ok((r.get::<_, PersonId>(0)?, r.get::<_, Vec<u8>>(1)?)),
-            )?;
+            let rows = statement.query_map(params![self.group(), id, stored.conv.key()], |r| {
+                Ok((r.get::<_, PersonId>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })?;
             for row in rows {
                 let (actor, effect) = row?;
                 let effect: Post = crypto::decode(&effect, 64 * 1024)?;
@@ -468,10 +473,13 @@ impl Talk<'_> {
 
     /// The reference, with its key, to a picture that something here shows.
     pub fn find_picture(&self, id: &Hash) -> anyhow::Result<Option<BlobRef>> {
-        for row in self.rows(
-            "grp = ?1 AND picture = ?2 LIMIT 1",
-            params![self.group(), id],
-        )? {
+        if let Some(row) = self
+            .rows(
+                "grp = ?1 AND picture = ?2 LIMIT 1",
+                params![self.group(), id],
+            )?
+            .pop()
+        {
             return Ok(row.post.content.picture().cloned());
         }
         for query in [

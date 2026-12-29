@@ -97,7 +97,7 @@ version and a purpose label.
   client also sets it on the voice server each time it connects, so it follows
   the group to any host.
 - **CHT-13** Sealed envelopes: the envelope shows only the recipient, a random
-  message ID and its size; the sender's identity and signature are inside the
+  message ID, its size and the IDs of the encrypted pictures that go with it; the sender's identity and signature are inside the
   encryption. The recipient checks the signature, drops duplicates and returns a
   signed receipt, on which every holder deletes its copy. An envelope is held
   until it is delivered, however long that takes, or its recipient is removed

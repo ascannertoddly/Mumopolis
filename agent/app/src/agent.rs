@@ -1,6 +1,8 @@
 //! The agent's one task of control. It owns all state; network tasks only read
 //! and write frames and report here.
 
+mod permanent;
+
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -28,6 +30,7 @@ use crate::outside::{is_private, Outside, Router};
 use crate::reach::{self, Advert, Means, Target, HANDSHAKE_TIME};
 use crate::server::Server;
 use crate::store::{Group, IssuedInvite, Store};
+use crate::talk::{self, Db};
 use crate::{extip, net, stun, tunnel};
 
 /// SEC-4 limits on peers that have not yet shown who they are.
@@ -39,6 +42,8 @@ const CHAT_BURST: usize = 30;
 const QUEUE: usize = 256;
 /// How many unused invites are watched for a knock, newest first.
 const INVITES_WATCHED: usize = 5;
+/// How often old messages are cleared away (CHT-10).
+const EXPIRY_CHECK: Duration = Duration::from_secs(3600);
 /// How often a host checks that its outside address is still the same.
 const ADDRESS_CHECK: Duration = Duration::from_secs(300);
 
@@ -174,10 +179,14 @@ struct Session {
     local: LocalPort,
     endpoint: Endpoint,
     tasks: JoinSet<()>,
+    /// Permanent chat with the host, on the current connection.
+    sync: talk::Sync,
 }
 
 pub struct Agent {
     store: Store,
+    /// CHT-11: every group's permanent chat.
+    db: Db,
     identity: Arc<Identity>,
     options: Options,
     events: mpsc::UnboundedSender<Event>,
@@ -345,6 +354,7 @@ impl Agent {
         events: mpsc::UnboundedSender<Event>,
     ) -> anyhow::Result<Self> {
         let identity = Arc::new(store.identity()?);
+        let db = Db::open(&store.dir().join("chat.db"), &*store.chat_key()?)?;
         let (inbox, received) = mpsc::channel(QUEUE);
         // CON-1: "Local network only" publishes nothing.
         let lookup = options
@@ -355,6 +365,7 @@ impl Agent {
         Ok(Self {
             lookup,
             store,
+            db,
             identity,
             options,
             events,
@@ -414,8 +425,14 @@ impl Agent {
     pub async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
         let groups = self.summaries();
         self.emit(Event::Ready { groups });
+        let mut expiry = tokio::time::interval(EXPIRY_CHECK);
         loop {
             tokio::select! {
+                _ = expiry.tick() => {
+                    if let Err(error) = self.expire_chats() {
+                        self.emit(Event::Error { message: error.to_string() });
+                    }
+                }
                 command = commands.recv() => match command {
                     None | Some(Command::Quit {}) => break,
                     Some(command) => {
@@ -605,6 +622,7 @@ impl Agent {
             Command::Leave { group } => {
                 let group: GroupId = id(&group)?;
                 self.stop(group).await;
+                self.db.delete_group(&group)?;
                 self.store.delete_group(&group)?;
                 self.emit_groups();
                 Ok(())
@@ -629,13 +647,14 @@ impl Agent {
             Command::Chat { channel, text } => self.chat(channel, &text),
             Command::Tunnel { on, install } => self.set_tunnel(on, install),
             Command::Quit {} => Ok(()),
+            chat => self.chat_command(chat),
         }
     }
 
     /// The socket, how others might reach it, and a second handle on it to
     /// send from the same port.
     async fn listen(
-        &self,
+        &mut self,
         group: &GroupId,
     ) -> anyhow::Result<(Endpoint, Outside, std::net::UdpSocket)> {
         let port = self.store.group_port(group)?;
@@ -896,6 +915,7 @@ impl Agent {
             local,
             endpoint,
             tasks,
+            sync: talk::Sync::new(),
         });
         let session = self.session.as_ref().context("just opened")?;
         let session_id = session.group.id;
@@ -914,9 +934,13 @@ impl Agent {
                     self.emit_tunnel("off", "");
                 }
             }
-            Role::Member(_) => self.reconnect(Duration::ZERO),
+            Role::Member(_) => {
+                // What is stored here shows while the host is out of reach.
+                self.emit_group();
+                self.reconnect(Duration::ZERO);
+            }
         }
-        Ok(())
+        self.chat_started()
     }
 
     fn emit_voice(&self, certificate: &[u8; 32]) -> anyhow::Result<()> {
@@ -950,6 +974,7 @@ impl Agent {
                 })
                 .collect(),
         });
+        self.emit_chat_lists();
     }
 
     fn emit_pending(&self, group: GroupId, pending: &[Pending]) {
@@ -1105,7 +1130,7 @@ impl Agent {
                 }
                 self.store.save_group(&session.group)?;
                 self.emit_group();
-                Ok(())
+                self.chat_group_changed()
             }
             Role::Host(_) => self.changed(),
         }
@@ -1164,6 +1189,7 @@ impl Agent {
         self.emit_group();
         self.tell_admins();
         self.rendezvous();
+        self.chat_group_changed()?;
         told.context("could not tell the voice server about the change")
     }
 
@@ -1404,6 +1430,10 @@ impl Agent {
     }
 
     fn member_says(&mut self, number: u64, message: ToHost) -> anyhow::Result<()> {
+        let message = match message {
+            ToHost::History(ask) => return self.serve_member(number, ask),
+            other => other,
+        };
         let session = self.session.as_mut().context("no group is open")?;
         let (Role::Host(hosting), Some(log)) = (&mut session.role, &mut session.log) else {
             return Ok(());
@@ -1419,14 +1449,20 @@ impl Agent {
         match message {
             ToHost::Hello { .. } | ToHost::History(_) => {}
             ToHost::Ops(ops) => {
-                let own = ops
-                    .iter()
-                    .all(|op| op.author() == Ok(peer.device.device) || log.contains(&op.id()));
-                if admin && own && log.merge(ops).is_ok() {
+                let done = if admin {
+                    let own = ops
+                        .iter()
+                        .all(|op| op.author() == Ok(peer.device.device) || log.contains(&op.id()));
+                    own && log.merge(ops).is_ok()
+                } else {
+                    // Channel makers change channels, and nothing else.
+                    log.accept(&peer.device.device, ops).is_ok()
+                };
+                if done {
                     return self.changed();
                 }
                 // Put their copy right.
-                peer.send(&ToMember::Ops(session.group.ops.clone()));
+                peer.send(&ToMember::Log(session.group.ops.clone()));
             }
             ToHost::Refuse(device) => {
                 if admin {
@@ -1719,6 +1755,7 @@ impl Agent {
         }
         joined.pending.clear();
         joined.certificate = None;
+        session.sync = talk::Sync::new();
         session.upstream.send_replace(Upstream::Offline);
         self.emit(Event::Offline {
             reason: reason.to_owned(),
@@ -1736,7 +1773,9 @@ impl Agent {
             return Ok(());
         };
         match message {
-            ToMember::Hello { .. } | ToMember::History(_) | ToMember::Poke => {}
+            ToMember::Hello { .. } => {}
+            ToMember::History(answer) => return self.host_answered(answer),
+            ToMember::Poke => return self.poked(),
             ToMember::Waiting => {
                 let code =
                     invite::comparison_code(&session.group.id, &me, &self.identity.device_id());
@@ -1794,8 +1833,10 @@ impl Agent {
                 self.store.save_group(&session.group)?;
                 self.store
                     .set_host_tunnel(&session.group.id, usable(tunnel.as_deref()))?;
+                session.sync = talk::Sync::new();
                 self.emit_group();
                 self.emit_voice(&server_certificate)?;
+                return self.chat_started();
             }
             ToMember::Ops(ops) => {
                 if let Some(log) = &mut session.log {
@@ -1807,7 +1848,24 @@ impl Agent {
                         return self.removed();
                     }
                     self.emit_group();
+                    return self.chat_group_changed();
                 }
+            }
+            ToMember::Log(ops) => {
+                let log = Log::load(session.group.id, ops)?;
+                ensure!(
+                    log.state().creator == session.group.host_person
+                        && log.state().members.contains_key(&me),
+                    "the host sent a group that does not match"
+                );
+                session.group.ops = log.ops();
+                session.log = Some(log);
+                self.store.save_group(&session.group)?;
+                self.emit_group();
+                self.emit(Event::Error {
+                    message: "the host did not accept that change".to_owned(),
+                });
+                return self.chat_group_changed();
             }
             ToMember::Pending(pending) => {
                 let pending: Vec<Pending> = pending.into_iter().take(MAX_PENDING).collect();
@@ -1836,6 +1894,7 @@ impl Agent {
         let session = self.session.take().context("no group is open")?;
         self.sessions += 1;
         session.endpoint.close(0u8.into(), b"goodbye");
+        self.db.delete_group(&session.group.id)?;
         self.store.delete_group(&session.group.id)?;
         self.emit(Event::Removed {});
         self.emit_groups();

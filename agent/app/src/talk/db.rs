@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS read(
 CREATE TABLE IF NOT EXISTS avatar(
     grp BLOB NOT NULL, person BLOB NOT NULL, sent INTEGER NOT NULL, picture BLOB,
     PRIMARY KEY(grp, person));
+-- CHT-12: this person's own picture: for one group, or under an all-zero
+-- group for all of them.
+CREATE TABLE IF NOT EXISTS profile(grp BLOB PRIMARY KEY, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS sticker(
     grp BLOB NOT NULL, id BLOB NOT NULL, name TEXT NOT NULL, adder BLOB NOT NULL,
     picture BLOB NOT NULL, removed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(grp, id));
@@ -107,9 +110,10 @@ impl Db {
     pub fn delete_group(&self, group: &[u8; 32]) -> anyhow::Result<()> {
         for table in [
             "message", "effect", "queued", "wire", "head", "seen", "unsent", "held", "receipt",
-            "blob", "partial", "wanted", "upload", "chat", "read", "avatar", "sticker",
+            "blob", "partial", "wanted", "upload", "chat", "read", "avatar", "sticker", "profile",
         ] {
-            self.0.execute(&format!("DELETE FROM {table} WHERE grp = ?1"), [group])?;
+            self.0
+                .execute(&format!("DELETE FROM {table} WHERE grp = ?1"), [group])?;
         }
         Ok(())
     }

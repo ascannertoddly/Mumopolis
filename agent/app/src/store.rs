@@ -6,7 +6,7 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context;
+use anyhow::{ensure, Context};
 use mumo_core::crypto;
 use mumo_core::identity::Identity;
 use mumo_core::membership::{GroupId, SignedOp};
@@ -135,6 +135,25 @@ impl Store {
         let identity = Identity::generate();
         self.write(&path, &Zeroizing::new(crypto::encode(&identity)))?;
         Ok(identity)
+    }
+
+    /// CHT-11: the key of the chat database, random, made on first run and
+    /// protected like the identity.
+    pub fn chat_key(&self) -> anyhow::Result<Zeroizing<[u8; 32]>> {
+        let path = self.dir.join("chat.key");
+        if !path.exists() {
+            ensure!(
+                !self.dir.join("chat.db").exists(),
+                "the key of the chat database is missing"
+            );
+            self.write(&path, Zeroizing::new(crypto::random::<32>()).as_slice())?;
+        }
+        let bytes = self.read(&path)?;
+        let key: [u8; 32] = bytes
+            .as_slice()
+            .try_into()
+            .context("the key of the chat database is damaged")?;
+        Ok(Zeroizing::new(key))
     }
 
     /// The UDP port this PC uses: random the first time, then remembered

@@ -26,14 +26,20 @@ fn text(post: &Post) -> &str {
 #[test]
 fn cht2_channel_messages_are_signed_and_only_members_read_them() {
     let g = group();
-    let first =
-        write_channel(&g.log, &g.ann, GENERAL, None, 5, &Post::text("secret plans")).unwrap();
+    let first = write_channel(
+        &g.log,
+        &g.ann,
+        GENERAL,
+        None,
+        5,
+        &Post::text("secret plans"),
+    )
+    .unwrap();
     assert!(!crypto::encode(&first).windows(6).any(|w| w == b"secret"));
     let (header, post) = first.read(&g.log, &g.bob).unwrap();
     assert_eq!((header.seq, text(&post)), (1, "secret plans"));
     let previous = Some((header.seq, first.id()));
-    let second =
-        write_channel(&g.log, &g.ann, GENERAL, previous, 6, &Post::text("more")).unwrap();
+    let second = write_channel(&g.log, &g.ann, GENERAL, previous, 6, &Post::text("more")).unwrap();
     let header = second.header().unwrap();
     assert_eq!((header.seq, header.previous), (2, first.id()));
     assert!(first.read(&g.log, &Identity::generate()).is_err());
@@ -174,7 +180,13 @@ fn cht16_who_may_make_rename_and_delete_channels() {
     assert!(g.log.append(&g.cat, make("x", 0)).is_ok());
     assert!(g
         .log
-        .append(&g.cat, Action::CreateChannel { id: GENERAL, name: "y".into() })
+        .append(
+            &g.cat,
+            Action::CreateChannel {
+                id: GENERAL,
+                name: "y".into()
+            }
+        )
         .is_err());
     // Its maker and the creator may change it; others may not.
     let rename = Action::RenameChannel {
@@ -214,8 +226,12 @@ fn a_host_takes_only_changes_their_author_may_make() {
             }
         )
         .is_err());
-    let rotate = forced.append(&g.ann, Action::SetStickers { custom: false }).unwrap();
-    assert!(host.accept(&g.cat.device_id(), vec![rotate.clone()]).is_err());
+    let rotate = forced
+        .append(&g.ann, Action::SetStickers { custom: false })
+        .unwrap();
+    assert!(host
+        .accept(&g.cat.device_id(), vec![rotate.clone()])
+        .is_err());
     assert!(host.state().custom_stickers);
     host.accept(&g.ann.device_id(), vec![rotate]).unwrap();
     assert!(!host.state().custom_stickers);
