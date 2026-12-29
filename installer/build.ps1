@@ -9,7 +9,9 @@ $out = Join-Path $root "build/installer"
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage, $out, "$stage/plugins", "$stage/licenses" | Out-Null
 
-Copy-Item "$root/build/mumble/mumble.exe", "$root/build/mumble/mumble-server.exe" $stage
+# INS-8: our own program name, so that it is not taken for an installed Mumble's.
+Copy-Item "$root/build/mumble/mumble.exe" "$stage/mumopolis.exe"
+Copy-Item "$root/build/mumble/mumble-server.exe" $stage
 Copy-Item "$root/agent/target/release/mumo-agent.exe" $stage
 Copy-Item "$root/build/mumble/*.dll" $stage -ErrorAction SilentlyContinue
 Copy-Item "$root/build/mumble/plugins/*.dll" "$stage/plugins" -ErrorAction SilentlyContinue

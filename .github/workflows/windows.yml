@@ -10,6 +10,7 @@ on:
       - "mumble/**"
       - "agent/**"
       - "installer/**"
+      - "tests/coexist.ps1"
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -91,7 +92,14 @@ jobs:
         shell: pwsh
         run: installer/build.ps1 -Version "0.1.${{ github.run_number }}"
 
-      # INS-1, INS-2, INS-4: install, check, remove.
+      # INS-9: the official client, to test beside. Only used by this test.
+      - name: Install the official Mumble client
+        shell: pwsh
+        run: |
+          choco install mumble -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "could not install Mumble" }
+
+      # INS-1, INS-2, INS-4, INS-9: install, check, remove.
       - name: Install and uninstall it
         shell: pwsh
         run: |
@@ -100,7 +108,7 @@ jobs:
           $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "install failed" }
           $dir = "$env:ProgramFiles\Mumopolis"
-          foreach ($f in "mumble.exe", "mumble-server.exe", "mumo-agent.exe") {
+          foreach ($f in "mumopolis.exe", "mumble-server.exe", "mumo-agent.exe") {
             if (-not (Test-Path "$dir\$f")) { throw "$f is missing" }
           }
           # The two console programs start, so nothing they need is missing.
@@ -110,26 +118,29 @@ jobs:
             if ($run.ExitCode -ne 0) { throw "$f failed: $($run.ExitCode)" }
           }
           if (-not (Get-NetFirewallRule -DisplayName "Mumopolis")) { throw "no firewall rule" }
+          $mumble = Get-ChildItem "$env:ProgramFiles\Mumble" -Recurse -Filter mumble.exe | Select-Object -First 1
+          if (-not $mumble) { throw "the official Mumble is not where it was expected" }
+          tests/coexist.ps1 -Mumble $mumble.FullName -Ours "$dir\mumopolis.exe"
           # The installed client opens Settings, the audio wizard and About.
           $debuggers = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
           # Page heap: memory corruption faults where it happens, not later.
-          & "$debuggers\gflags.exe" /p /enable mumble.exe /full
+          & "$debuggers\gflags.exe" /p /enable mumopolis.exe /full
           if ($LASTEXITCODE -ne 0) { throw "could not turn on page heap" }
           $env:MUMOPOLIS_CHECK_DIALOGS = "1"
-          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          $run = Start-Process "$dir\mumopolis.exe" -ArgumentList "-m" -PassThru
           if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the dialog check hung" }
           if ($run.ExitCode -ne 0) {
             # Again under the debugger, to show where it crashed.
             $symbols = "$env:GITHUB_WORKSPACE\build\mumble;srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
-            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumopolis.exe" -m
             throw "a dialog crashed the client: $($run.ExitCode)"
           }
           # And again while hosting a group.
           $env:MUMOPOLIS_CHECK_DIALOGS = "connected"
-          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          $run = Start-Process "$dir\mumopolis.exe" -ArgumentList "-m" -PassThru
           if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the connected dialog check hung" }
           if ($run.ExitCode -ne 0) {
-            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumopolis.exe" -m
             throw "a dialog crashed the hosting client: $($run.ExitCode)"
           }
           # And as a member who has joined someone else's group.
@@ -139,17 +150,17 @@ jobs:
           foreach ($i in 1..30) { if (Test-Path "$env:RUNNER_TEMP\invite") { break }; Start-Sleep 1 }
           $env:MUMOPOLIS_CHECK_INVITE = Get-Content "$env:RUNNER_TEMP\invite" -Raw
           $env:MUMOPOLIS_DATA = "$env:RUNNER_TEMP\member"
-          $run = Start-Process "$dir\mumble.exe" -ArgumentList "-m" -PassThru
+          $run = Start-Process "$dir\mumopolis.exe" -ArgumentList "-m" -PassThru
           if (-not $run.WaitForExit(120000)) { $run.Kill(); throw "the joined dialog check hung" }
           if ($run.ExitCode -ne 0) {
-            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumble.exe" -m
+            & "$debuggers\cdb.exe" -g -G -y $symbols -c ".ecxr; kb 40; q" "$dir\mumopolis.exe" -m
             throw "a dialog crashed the joined client: $($run.ExitCode)"
           }
           taskkill /t /f /pid $hosting.Id
           Remove-Item Env:MUMOPOLIS_CHECK_DIALOGS, Env:MUMOPOLIS_CHECK_INVITE, Env:MUMOPOLIS_DATA
-          & "$debuggers\gflags.exe" /p /disable mumble.exe
+          & "$debuggers\gflags.exe" /p /disable mumopolis.exe
           # Uninstall as a person would and answer yes to the question (INS-4).
-          $data = "$env:APPDATA\Mumble\Mumble\mumopolis"
+          $data = "$env:APPDATA\Mumopolis\Mumopolis\agent"
           if (-not (Test-Path $data)) { throw "no data folder to delete" }
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qb" -PassThru
@@ -169,7 +180,8 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "uninstall hung" }
           if ($p.ExitCode -ne 0) { throw "uninstall failed" }
           if (Test-Path $data) { throw "keys left behind after a yes" }
-          if (Test-Path "$dir\mumble.exe") { throw "files left behind" }
+          if (Test-Path "$dir\mumopolis.exe") { throw "files left behind" }
+          if (-not (Test-Path $mumble.FullName)) { throw "uninstalling removed the official Mumble" }
           if (Get-NetFirewallRule -DisplayName "Mumopolis" -ErrorAction SilentlyContinue) { throw "rule left behind" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

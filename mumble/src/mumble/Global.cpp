@@ -144,7 +144,8 @@ Global::Global(const QString &qsConfigPath) {
 	if (qsConfigPath.isEmpty()) {
 		qdBasePath.setPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
 
-		migrateDataDir(qdBasePath);
+		// MUMOPOLIS: no migrateDataDir(), which would move an installed
+		// Mumble's files into our folder (INS-9).
 
 		if (!qdBasePath.exists()) {
 			QDir::root().mkpath(qdBasePath.absolutePath());

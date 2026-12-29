@@ -34,6 +34,10 @@ void openInvite(const QString &link);
 /// The client has left the voice server, for whatever reason.
 void voiceDisconnected();
 
+/// INS-9: versions up to 0.1.44 kept their keys, groups and options inside
+/// Mumble's folder and registry key. Move them to our own, once.
+void adoptEarlierData();
+
 /// INS-4: for the uninstaller. Ask whether to delete this user's keys and
 /// groups, and do so only on a yes.
 void askToForget();

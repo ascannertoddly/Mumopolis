@@ -3640,7 +3640,10 @@ void MainWindow::serverConnected() {
 	on_qmConfig_aboutToShow();
 
 #ifdef Q_OS_WIN
-	TaskList::addToRecentList(Global::get().s.qsLastServer, uname, host, port);
+	// MUMOPOLIS: its entries are mumble:// links, which open Mumble (INS-9).
+	if (!Mumopolis::enabled()) {
+		TaskList::addToRecentList(Global::get().s.qsLastServer, uname, host, port);
+	}
 #endif
 
 	qdwMinimalViewNote->hide();

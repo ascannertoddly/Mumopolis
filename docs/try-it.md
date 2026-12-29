@@ -16,6 +16,10 @@ and no history yet (docs/PLAN.md).
 
 Both PCs need the same build. Older builds cannot talk to this one.
 
+The official Mumble client can stay installed: the two share nothing. If you
+had an earlier test build, install this one over it. Your groups carry over,
+and the sound setup runs once more.
+
 ## First PC (the host)
 
 1. Enter your name, choose **Start a new group on this PC** and name it.
@@ -63,7 +67,7 @@ can paste a new invite. A router that still cannot be punched through needs the
 tunnel or a forwarded UDP port; the panel names the port and address.
 
 Note what the panel says, what you clicked and roughly when. Do not send invite
-links or the files in `%APPDATA%\Mumble\Mumble\mumopolis`: they hold keys.
+links or the files in `%APPDATA%\Mumopolis\Mumopolis`: they hold keys.
 
 ## Removing it
 

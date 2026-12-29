@@ -125,7 +125,7 @@ BOOL SetHeapOptions() {
 #	define HeapEnableTerminationOnCorruption (HEAP_INFORMATION_CLASS) 1
 #endif
 
-	BOOL fRet = (pHsi)(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0) ? TRUE : FALSE;
+	BOOL fRet = (pHsi) (nullptr, HeapEnableTerminationOnCorruption, nullptr, 0) ? TRUE : FALSE;
 	if (hLib)
 		FreeLibrary(hLib);
 
@@ -252,7 +252,7 @@ void os_init() {
 
 	Global::get().qdBasePath.mkpath(QLatin1String("Snapshots"));
 	if (bIsWin7) {
-		SetCurrentProcessExplicitAppUserModelID(L"info.mumble.Mumble");
+		SetCurrentProcessExplicitAppUserModelID(L"Mumopolis.Mumopolis"); // MUMOPOLIS: INS-9
 	}
 }
 
