@@ -26,6 +26,11 @@ pub struct Server {
 /// step with packet overhead (VOI-1).
 const BANDWIDTH: u32 = 134_000;
 
+/// CHT-12: the largest avatar the server takes, which is Mumble's own limit.
+/// Text messages stay at one character (SEC-7): with HTML off the server never
+/// measures them against this.
+const PICTURE_LIMIT: u32 = 1024 * 1024;
+
 fn settings(dir: &Path, port: u16, password: &str) -> String {
     let database = dir.join("server.sqlite");
     format!(
@@ -40,7 +45,7 @@ fn settings(dir: &Path, port: u16, password: &str) -> String {
          registerName=\n\
          certrequired=true\n\
          textmessagelength=1\n\
-         imagemessagelength=1\n\
+         imagemessagelength={PICTURE_LIMIT}\n\
          allowhtml=false\n\
          logfile=server.log\n\
          logdays=-1\n\

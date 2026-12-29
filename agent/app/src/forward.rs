@@ -74,12 +74,15 @@ async fn accept(listener: TcpListener, upstream: watch::Receiver<Upstream>) {
     let mut changes = upstream.clone();
     loop {
         tokio::select! {
+            // A change of host is dealt with first, so that it never cuts off
+            // a connection accepted after it.
+            biased;
+            // Dropping the streams makes the client reconnect to the new host.
+            Ok(()) = changes.changed() => streams.shutdown().await,
             Ok((client, _)) = listener.accept() => {
                 let to = upstream.borrow().clone();
                 streams.spawn(carry(client, to));
             }
-            // Dropping the streams makes the client reconnect to the new host.
-            Ok(()) = changes.changed() => streams.shutdown().await,
             Some(_) = streams.join_next() => {}
             else => return,
         }

@@ -192,11 +192,20 @@ impl ServerCertVerifier for Any {
 struct Mumble(TlsStream<TcpStream>);
 
 const UDP_TUNNEL: u16 = 1;
+const PING: u16 = 3;
+const USER_STATE: u16 = 9;
+const PERMISSION_DENIED: u16 = 12;
 const AUTHENTICATE: u16 = 2;
 const SERVER_SYNC: u16 = 5;
 
 impl Mumble {
     async fn login(voice: &Voice, name: &str) -> Self {
+        let mut client = Self::login_without_sync(voice, name).await;
+        client.expect(SERVER_SYNC).await;
+        client
+    }
+
+    async fn login_without_sync(voice: &Voice, name: &str) -> Self {
         let pair = rcgen::generate_simple_self_signed(vec![name.to_owned()]).unwrap();
         let key = PrivatePkcs8KeyDer::from(pair.signing_key.serialize_der());
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -224,13 +233,49 @@ impl Mumble {
         // opus = true
         authenticate.extend([0x28, 1]);
         client.write(AUTHENTICATE, &authenticate).await;
-        client.expect(SERVER_SYNC).await;
         client
+    }
+
+    /// Set our own avatar; whether the server took it.
+    async fn set_avatar(voice: &Voice, name: &str, picture: &[u8]) -> bool {
+        let mut client = Self::login_without_sync(voice, name).await;
+        let sync = client.expect(SERVER_SYNC).await;
+        // ServerSync begins with our session number, field 1.
+        assert_eq!(sync[0], 0x08);
+        let end = sync[1..].iter().position(|b| b & 0x80 == 0).unwrap() + 2;
+        let mut state = sync[..end].to_vec();
+        // UserState.texture is field 11.
+        state.push(0x5a);
+        let mut length = picture.len();
+        while length >= 0x80 {
+            state.push((length & 0x7f) as u8 | 0x80);
+            length >>= 7;
+        }
+        state.push(length as u8);
+        state.extend(picture);
+        client.write(USER_STATE, &state).await;
+        // Messages are handled in order, so a refusal arrives before the
+        // answer to this ping.
+        client.write(PING, &[]).await;
+        let answer = async {
+            loop {
+                let kind = client.0.read_u16().await.expect("the server hung up");
+                let mut body = vec![0; client.0.read_u32().await.unwrap() as usize];
+                client.0.read_exact(&mut body).await.unwrap();
+                match kind {
+                    PERMISSION_DENIED => return false,
+                    PING => return true,
+                    _ => {}
+                }
+            }
+        };
+        timeout(Duration::from_secs(10), answer)
+            .await
+            .expect("the server did not answer")
     }
 
     /// The server still answers on this connection.
     async fn still_there(&mut self) {
-        const PING: u16 = 3;
         self.write(PING, &[]).await;
         timeout(Duration::from_secs(10), self.expect(PING))
             .await
@@ -378,6 +423,37 @@ async fn m1_invite_approve_talk_chat_remove() {
     for node in [ann, bob, eve] {
         node.stop().await;
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cht12_the_voice_server_takes_an_avatar() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mumo-avatar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut ann = start(root.join("ann"), &server);
+    ann.send(Command::CreateGroup {
+        group_name: "Raid night".into(),
+        my_name: "Ann".into(),
+    })
+    .await;
+    let voice = ann.voice().await;
+    // The sizes that were refused: 2 KB and 31 KB.
+    for size in [2_000, 31_000] {
+        let picture: Vec<u8> = mumo_core::crypto::random::<32>()
+            .into_iter()
+            .cycle()
+            .take(size)
+            .collect();
+        assert!(
+            Mumble::set_avatar(&voice, "Ann", &picture).await,
+            "a {size} byte avatar was refused"
+        );
+    }
+    ann.stop().await;
     let _ = std::fs::remove_dir_all(&root);
 }
 
