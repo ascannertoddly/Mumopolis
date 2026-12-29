@@ -24,7 +24,8 @@
 - **CI-2** Server and client build and tests on Linux when `mumble/` changes
   and on merges to main.
 - **CI-3** Windows build and installer: manual trigger, merge to main, or a
-  pull request labelled `build-windows`.
+  pull request labelled `build-windows`. A manual run on main with "publish"
+  ticked posts a test pre-release after the build and its checks pass.
 - **CI-4** `concurrency` per branch with `cancel-in-progress`. Release jobs are
   never cancelled.
 - **CI-5** Cache Cargo, vcpkg or Mumble's prebuilt environment, and compiler
