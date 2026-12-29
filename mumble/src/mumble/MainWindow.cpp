@@ -4260,6 +4260,11 @@ void MainWindow::openSelfCommentDialog() {
 }
 
 void MainWindow::changeServerTexture() {
+	// MUMOPOLIS: one picture for chat and voice (CHT-12).
+	if (Mumopolis::chooseAvatar()) {
+		return;
+	}
+
 	QPair< QByteArray, QImage > choice = openImageFile();
 	if (choice.first.isEmpty())
 		return;
@@ -4271,6 +4276,11 @@ void MainWindow::changeServerTexture() {
 }
 
 void MainWindow::removeServerTexture() {
+	// MUMOPOLIS: the chat picture goes too (CHT-12).
+	if (Mumopolis::removeAvatar()) {
+		return;
+	}
+
 	Global::get().sh->setUserTexture(Global::get().uiSession, QByteArray());
 }
 

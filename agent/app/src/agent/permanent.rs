@@ -144,10 +144,11 @@ impl Agent {
                 conversation,
                 sticker,
                 path,
+                data,
             } => {
                 let talk = self.need_talk()?;
-                let (picture, data) = match (sticker, path) {
-                    (Some(sticker), None) => {
+                let (picture, data) = match sticker {
+                    Some(sticker) => {
                         ensure!(
                             talk.log.state().custom_stickers,
                             "custom stickers are turned off here"
@@ -157,12 +158,11 @@ impl Agent {
                             .context("that sticker is gone")?;
                         (picture, None)
                     }
-                    (None, Some(path)) => {
-                        let bytes = picture_bytes(Some(&path), None)?;
+                    None => {
+                        let bytes = picture_bytes(path.as_deref(), data.as_deref())?;
                         let (picture, data) = sealed(&media::prepare(&bytes, Use::Sticker)?)?;
                         (picture, Some(data))
                     }
-                    _ => bail!("choose one sticker"),
                 };
                 let post = post(&talk, None, Content::Sticker(picture))?;
                 talk.queue(Conv::parse(&conversation)?, post, data)?

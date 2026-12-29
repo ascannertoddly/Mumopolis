@@ -87,6 +87,9 @@ pub enum Command {
         sticker: Option<String>,
         #[serde(default)]
         path: Option<String>,
+        /// One drawn by the client, as Base64.
+        #[serde(default)]
+        data: Option<String>,
     },
     Edit {
         row: i64,

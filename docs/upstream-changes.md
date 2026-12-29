@@ -18,6 +18,7 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/ServerHandler.cpp` | Require the server certificate the agent names; send no text messages | ARC-4, SEC-7 |
 | `src/mumble/MainWindow.cpp` | Hide Connect, favourites, certificate wizard and version check; open invite links | VOI-6, INV-1 |
 | `src/mumble/MainWindow.cpp` | Tell the group panel when voice disconnects, for its Connect button | VOI-6 |
+| `src/mumble/MainWindow.cpp` | "Change Avatar" and "Remove Avatar" go through the agent, so chat and voice show the same picture | CHT-12 |
 | `src/mumble/SocketRPC.cpp` | Pass `mumopolis://` links to the running app | INV-1 |
 | `src/mumble/About.cpp`, `main.cpp` | Our name, crediting Mumble | VOI-7 |
 | `src/mumble/main.cpp` | `--mumopolis-uninstall` asks whether to delete keys and groups | INS-4 |

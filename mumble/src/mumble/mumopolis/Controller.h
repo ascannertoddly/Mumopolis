@@ -13,6 +13,7 @@ class MainWindow;
 
 namespace Mumopolis {
 
+class Chats;
 class Panel;
 
 /// Whether the agent program is installed beside the client. Without it the
@@ -30,6 +31,11 @@ bool certificateMatches(const QByteArray &der);
 /// Offer to join with an invite link clicked while the app is running (INV-1).
 /// The link holds a secret, so it must not be logged.
 void openInvite(const QString &link);
+
+/// CHT-12: Mumble's own "change avatar" goes through the agent, so that the
+/// picture is the same in chat and voice. False if Mumopolis is not running.
+bool chooseAvatar();
+bool removeAvatar();
 
 /// The client has left the voice server, for whatever reason.
 void voiceDisconnected();
@@ -70,6 +76,7 @@ public:
 	void showVoice(bool connected);
 	/// The group whose voice the client is connected to, or was last.
 	const QString &voiceGroup() const { return m_voiceGroup; }
+	Chats *chats() const { return m_chats; }
 
 private:
 	void readEvents();
@@ -79,6 +86,7 @@ private:
 
 	MainWindow *m_window;
 	Panel *m_panel;
+	Chats *m_chats;
 	QProcess m_agent;
 	/// The name this person has in the open group.
 	QString m_myName;
