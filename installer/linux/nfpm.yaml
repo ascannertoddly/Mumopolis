@@ -57,7 +57,6 @@ overrides:
       - libice6
       - libopengl0
       - libsm6
-      - libssl3t64 | libssl3
       - libuuid1
       - libwayland-client0
       - libx11-6
@@ -72,7 +71,6 @@ overrides:
       - libstdc++.so.6(GLIBCXX_3.4.30)(64bit)
       - libasound.so.2()(64bit)
       - libcom_err.so.2()(64bit)
-      - libcrypto.so.3()(64bit)
       - libdbus-1.so.3()(64bit)
       - libEGL.so.1()(64bit)
       - libexpat.so.1()(64bit)
@@ -85,7 +83,6 @@ overrides:
       - libICE.so.6()(64bit)
       - libOpenGL.so.0()(64bit)
       - libSM.so.6()(64bit)
-      - libssl.so.3()(64bit)
       - libuuid.so.1()(64bit)
       - libwayland-client.so.0()(64bit)
       - libX11.so.6()(64bit)
@@ -111,7 +108,6 @@ overrides:
       - libsm
       - libx11
       - libxcb
-      - openssl
       - util-linux-libs
       - wayland
       - zlib

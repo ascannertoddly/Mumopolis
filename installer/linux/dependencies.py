@@ -26,7 +26,7 @@ ours = stage / "usr" / "bin"
 # licenses came with the source.
 built = {f.name for f in build.rglob("*.so*")}
 bundled = [f for f in (stage / "usr").rglob("*.so*")
-           if ours not in f.parents and f.name not in built]
+           if ours not in f.parents and f.name not in built and not f.is_symlink()]
 packages, unknown = set(), []
 for library in sorted(bundled):
     found = subprocess.run(["dpkg", "-S", f"*/{library.name}"], capture_output=True, text=True)

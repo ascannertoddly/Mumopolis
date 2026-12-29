@@ -56,14 +56,11 @@ done
 
 # Copy in Qt and the other libraries, leaving out the ones every desktop has
 # (glibc, OpenGL, X11, ALSA). The offscreen platform is for the start test.
-# OpenSSL stays the system's too: Qt loads that one whatever we carry, and two
-# copies in one program broke every connection on Debian 12.
 # $wayland is a list of options, so it is split into words on purpose.
 # shellcheck disable=SC2086
 QMAKE=/usr/bin/qmake6 \
 EXTRA_PLATFORM_PLUGINS="libqoffscreen.so;libqwayland-generic.so;libqwayland-egl.so" \
   "$tools/linuxdeploy" --appdir "$stage" \
-    --exclude-library 'libssl.so*' --exclude-library 'libcrypto.so*' \
     --executable "$stage/usr/bin/mumopolis" \
     --executable "$stage/usr/bin/mumble-server" \
     --executable "$stage/usr/bin/mumo-agent" \
@@ -72,12 +69,12 @@ EXTRA_PLATFORM_PLUGINS="libqoffscreen.so;libqwayland-generic.so;libqwayland-egl.
     --icon-file "$work/mumopolis.svg" \
     --plugin qt
 
-for library in libssl.so.3 libcrypto.so.3; do
-  if test -e "$stage/usr/lib/$library"; then
-    echo "$library was copied in; it must come from the system" >&2
-    exit 1
-  fi
-done
+# Qt opens OpenSSL itself, first by these plain names, which find our copy.
+# Without them it searches the system, and may put a second OpenSSL beside the
+# one the program is linked to: every connection then fails (seen on Debian 12,
+# and Fedora 45 whose own is version 4).
+ln -s libssl.so.3 "$stage/usr/lib/libssl.so"
+ln -s libcrypto.so.3 "$stage/usr/lib/libcrypto.so"
 
 # INS-7: what is inside, with versions and licenses.
 licenses=$stage/usr/share/licenses/mumopolis

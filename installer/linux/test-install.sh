@@ -18,7 +18,7 @@ if command -v apt-get >/dev/null; then
     *.deb) apt-get install -y -qq "$package" "$@" >/dev/null ;;
     # A desktop has these already, which an AppImage relies on.
     *) apt-get install -y -qq "$@" libasound2-dev libegl1 libgl1 libopengl0 libfontconfig1 \
-      libharfbuzz0b libx11-xcb1 libsm6 libwayland-client0 libdbus-1-3 openssl >/dev/null ;;
+      libharfbuzz0b libx11-xcb1 libsm6 libwayland-client0 libdbus-1-3 >/dev/null ;;
   esac
 elif command -v dnf >/dev/null; then
   dnf install -y -q "$package" python3 pulseaudio-libs findutils >/dev/null
@@ -58,6 +58,10 @@ if test -n "$missing"; then
   echo "$missing" | sort -u
   exit 1
 fi
+
+# One OpenSSL only: the plain names lead Qt to the one we are linked to.
+test "$(readlink -f "$app/lib/libssl.so")" = "$(readlink -f "$app/lib/libssl.so.3")"
+test "$(readlink -f "$app/lib/libcrypto.so")" = "$(readlink -f "$app/lib/libcrypto.so.3")"
 
 "$app/bin/mumble-server" --version
 "$app/bin/mumo-agent" --version
