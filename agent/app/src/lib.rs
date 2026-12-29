@@ -15,4 +15,5 @@ mod roster;
 mod server;
 pub mod store;
 mod stun;
+pub mod talk;
 mod tunnel;

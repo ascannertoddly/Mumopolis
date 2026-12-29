@@ -1417,7 +1417,7 @@ impl Agent {
         }
         let admin = state.is_admin(&peer.device.person);
         match message {
-            ToHost::Hello { .. } => {}
+            ToHost::Hello { .. } | ToHost::History(_) => {}
             ToHost::Ops(ops) => {
                 let own = ops
                     .iter()
@@ -1736,7 +1736,7 @@ impl Agent {
             return Ok(());
         };
         match message {
-            ToMember::Hello { .. } => {}
+            ToMember::Hello { .. } | ToMember::History(_) | ToMember::Poke => {}
             ToMember::Waiting => {
                 let code =
                     invite::comparison_code(&session.group.id, &me, &self.identity.device_id());

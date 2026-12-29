@@ -799,6 +799,17 @@ impl Log {
         })
     }
 
+    /// The name someone was last admitted under.
+    pub fn name_ever(&self, person: &PersonId) -> Option<String> {
+        self.nodes.values().find_map(|n| match &n.body.action {
+            Action::Create { creator_name, .. } if n.body.author.person == *person => {
+                Some(creator_name.clone())
+            }
+            Action::Admit { name, device, .. } if device.person == *person => Some(name.clone()),
+            _ => None,
+        })
+    }
+
     /// Sign a new operation on top of everything known, and add it. Fails if
     /// the author may not do it.
     pub fn append(&mut self, identity: &Identity, action: Action) -> Result<SignedOp> {
