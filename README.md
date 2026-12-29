@@ -5,7 +5,8 @@ Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 from home. There are no accounts and no hosted server of our own.
 
 **Status:** early test builds for Windows and desktop Linux. Expect bugs. The
-packages are not signed, and there is no release yet.
+packages are not signed. Linux test builds are on the
+[Releases page](https://github.com/ascannertoddly/Mumopolis/releases).
 
 ## What works
 

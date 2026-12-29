@@ -10,8 +10,8 @@ Report problems that also exist in unmodified Mumble to security@mumble.info.
 
 ## Supported versions
 
-Only the latest release receives fixes. There is no release yet, only test
-builds; fixes go into the next one.
+Only the latest release receives fixes. So far there are only test builds;
+fixes go into the next one.
 
 The threat model and requirements are in
 [docs/specs/08-security.md](docs/specs/08-security.md).

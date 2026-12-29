@@ -38,4 +38,5 @@
 - **CI-10** While the experiments last, a push that changes `agent/` also
   builds the test program for Windows.
 - **CI-11** Linux packages (INS-10 to INS-13): manual trigger, merge to main,
-  or a pull request labelled `build-linux`.
+  or a pull request labelled `build-linux`. A manual run on main with
+  "publish" ticked posts a test pre-release after every package check passes.

@@ -24,7 +24,8 @@ and the sound setup runs once more.
 
 For 64-bit desktop Linux from about 2022 on: Ubuntu or Mint based on 22.04 or
 later, Debian 12 or later, current Fedora, openSUSE Tumbleweed and Arch. Get
-one package and `SHA256SUMS` from the Linux packages build, check it with
+one package and `SHA256SUMS` from the
+[Releases page](https://github.com/ascannertoddly/Mumopolis/releases), check it with
 `sha256sum --ignore-missing -c SHA256SUMS`, then:
 
 | Your system | Command |
