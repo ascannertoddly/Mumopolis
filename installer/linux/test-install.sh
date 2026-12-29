@@ -30,6 +30,11 @@ elif command -v pacman >/dev/null; then
 fi
 
 work=$(mktemp -d)
+# When a run fails, say what the voice server saw. It only ever talks to this
+# machine here, and logs neither chat nor passwords.
+# (status is set inside the trap itself.)
+# shellcheck disable=SC2154
+trap 'status=$?; test "$status" = 0 || find "$work" -name server.log -exec tail -v -n 30 {} +; exit "$status"' EXIT
 case $package in
   *.AppImage)
     (cd "$work" && "$package" --appimage-extract >/dev/null)
@@ -58,6 +63,8 @@ fi
 "$app/bin/mumo-agent" --version
 
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" QT_QPA_PLATFORM=offscreen
+# And why a TLS connection to it failed, if one did.
+export QT_LOGGING_RULES="qt.tlsbackend.*=true;qt.network.ssl*=true"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
