@@ -24,6 +24,7 @@
 | D18 | Look into friends of friends hosting. Outcome: possible, included as an opt-in, two-way option (spec 09, LND-9 to LND-11). |
 | D19 | A PC outside the group may host although its owner could listen to voice. The group is warned; voice is not end to end encrypted in version 1 (LND-13, 2026-12-27). |
 | D20 | M1 must connect friends without a manual port forward, also when UPnP and NAT-PMP fail, and find a host again when its IP or tunnel address changes. Hole punching, the lookup network and the one-click Cloudflare tunnel move from M3 and M4 into M1, ahead of M2 (2026-12-27). |
+| D21 | Make desktop Linux test builds now, as AppImage, `.deb`, `.rpm` and pacman packages, built on the oldest distribution practical (2026-12-29). |
 
 ### Outcome of the condition in D12
 
@@ -75,3 +76,6 @@ that builds it.
 | A24 | A member who was away while someone was removed, and whose host has also moved since, needs a new invite. | The place of the host's address record follows the group key (CON-13), which that member does not have yet. |
 | A25 | A PC that hosts several groups gives each its own port, the first one keeping the PC's port (HST-12, CON-3). | Sharing one port needs the agent to tell groups apart during the handshake. It can come with the hosting work in M3. |
 | A26 | Mumopolis shares nothing on a PC with an installed Mumble (INS-9). Keys, groups and options from earlier versions move over; sound settings and Mumble's client certificate do not, so the sound wizard runs once more. | Both used Mumble's names, so they read and overwrote each other's settings, database and plugins. The old settings file is Mumble's as much as ours. |
+| A27 | On Linux, keys are protected by file permissions only. | It works on every desktop, with or without a keyring. Another program running as the same user could read them. A keyring can come later. |
+| A28 | The Linux packages are made with linuxdeploy and nFPM from one build in an Ubuntu 22.04 container. Electron's builder is not used. | Mumopolis is a Qt program, not an Electron one. The container does not disappear when GitHub retires its 22.04 runners. 22.04 is the oldest Ubuntu with the Qt 6.2 that Mumble needs. |
+| A29 | The `.deb`, `.rpm` and pacman packages carry the same libraries as the AppImage. | Library versions differ between distributions, so packages that used each system's own would need one build per distribution. The cost is size, and that fixes to these libraries arrive only with a new Mumopolis build. That includes OpenSSL, so that no system's version matters; plain `libssl.so` links beside it keep Qt from loading a second one. |

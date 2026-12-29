@@ -4,8 +4,9 @@ Privacy-focused, peer-to-peer voice and text chat for gaming groups, built on
 [Mumble](https://www.mumble.info/). One of the friends in the group hosts it
 from home. There are no accounts and no hosted server of our own.
 
-**Status:** early test builds for Windows. Expect bugs. The installer is not
-signed, and there is no release yet.
+**Status:** early test builds for Windows and desktop Linux. Expect bugs. The
+packages are not signed. Linux test builds are on the
+[Releases page](https://github.com/ascannertoddly/Mumopolis/releases).
 
 ## What works
 
@@ -33,7 +34,8 @@ and other platforms than Windows and Linux. See [docs/PLAN.md](docs/PLAN.md).
 ## Trying it
 
 [docs/try-it.md](docs/try-it.md) walks through installing and testing on two
-PCs. The installer comes from the "Windows build" workflow.
+PCs. The Windows installer comes from the "Windows build" workflow, and the
+Linux packages from the "Linux packages" workflow.
 
 ## Building
 
@@ -49,7 +51,8 @@ cmake --build build/mumble
 ```
 
 The Windows build and installer are in
-[.github/workflows/windows.yml](.github/workflows/windows.yml).
+[.github/workflows/windows.yml](.github/workflows/windows.yml), and the Linux
+packages in [installer/linux/build.sh](installer/linux/build.sh).
 
 ## Where to start
 

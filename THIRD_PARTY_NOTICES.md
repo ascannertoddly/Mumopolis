@@ -9,11 +9,13 @@ and the About dialog shows it).
 | Mumble / Murmur | Client and server base | BSD-3-Clause (below) | Reproduce notice; no endorsement using "The Mumble Developers" |
 | Opus | Voice codec | BSD-3-Clause | Reproduce notice |
 | RNNoise, SpeexDSP | Noise suppression, echo cancellation | BSD-3-Clause | Reproduce notice |
-| Qt 6 | Client and server toolkit | LGPL-3.0 (or commercial) | Ship the license and offer Qt's source. The Windows build links Qt statically, so the complete source and build steps of Mumopolis must be public for users to relink with their own Qt |
+| Qt 6 | Client and server toolkit | LGPL-3.0 (or commercial) | Ship the license and offer Qt's source. The Windows build links Qt statically, so the complete source and build steps of Mumopolis must be public for users to relink with their own Qt. The Linux packages carry Ubuntu's shared Qt libraries, which can be swapped; their source is Ubuntu's |
 | ZeroC Ice | Mumble's optional remote control | GPL-2.0 | **Not used.** Build with `-Dice=OFF` |
 
 This table names the main parts. The installer build writes the full list of
-dependencies, with versions and licenses, to `licenses/dependencies.txt`.
+dependencies, with versions and licenses, to `licenses/dependencies.txt`
+(on Linux, `/usr/share/licenses/mumopolis`, with the license of each library
+taken from Ubuntu).
 
 ## Mumble license
 

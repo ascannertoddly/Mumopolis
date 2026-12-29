@@ -3,7 +3,7 @@
 This is an early build for trying out. It has one fixed host, temporary chat
 and no history yet (docs/PLAN.md).
 
-## Install (both PCs)
+## Install on Windows
 
 1. Get `Mumopolis-<version>-x64.msi` and its `.sha256` file from the Windows
    build of the branch or release you are testing.
@@ -19,6 +19,27 @@ Both PCs need the same build. Older builds cannot talk to this one.
 The official Mumble client can stay installed: the two share nothing. If you
 had an earlier test build, install this one over it. Your groups carry over,
 and the sound setup runs once more.
+
+## Install on Linux
+
+For 64-bit desktop Linux from about 2022 on: Ubuntu or Mint based on 22.04 or
+later, Debian 12 or later, current Fedora, openSUSE Tumbleweed and Arch. Get
+one package and `SHA256SUMS` from the
+[Releases page](https://github.com/ascannertoddly/Mumopolis/releases), check it with
+`sha256sum --ignore-missing -c SHA256SUMS`, then:
+
+| Your system | Command |
+|---|---|
+| Ubuntu, Debian, Mint | `sudo apt install ./mumopolis_<version>-1_amd64.deb` |
+| Fedora | `sudo dnf install ./mumopolis-<version>-1.x86_64.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./mumopolis-<version>-1.x86_64.rpm` |
+| Arch, Manjaro | `sudo pacman -U mumopolis-<version>-1-x86_64.pkg.tar.zst` |
+| Any of these | `chmod +x Mumopolis-<version>-x86_64.AppImage`, then run it |
+
+The AppImage installs nothing: paste invite links into the app, as clicking one
+does not open it. If you have a firewall on, it must let Mumopolis accept UDP,
+or friends connect the slower way. On Wayland, push to talk may only work while
+the window is in front. Voice activation is not affected.
 
 ## First PC (the host)
 
@@ -45,7 +66,8 @@ group, for as long as Mumopolis is open. Closing Mumopolis stops it.
 ## If your friend cannot get in
 
 On the host, choose **Turn on Cloudflare tunnel**. The first time, it offers to
-install Cloudflare's tunnel program for you. When the panel says the tunnel is
+install Cloudflare's tunnel program for you (on Linux, install `cloudflared`
+yourself; the app links to the instructions). When the panel says the tunnel is
 on, send your friend a **new** invite.
 
 ## What to test
@@ -67,9 +89,11 @@ can paste a new invite. A router that still cannot be punched through needs the
 tunnel or a forwarded UDP port; the panel names the port and address.
 
 Note what the panel says, what you clicked and roughly when. Do not send invite
-links or the files in `%APPDATA%\Mumopolis\Mumopolis`: they hold keys.
+links, the files in `%APPDATA%\Mumopolis\Mumopolis`, or on Linux those in
+`~/.local/share/Mumopolis`: they hold keys.
 
 ## Removing it
 
-Uninstall from Windows settings. Your keys and groups stay in the folder above;
-delete it if you want them gone.
+Uninstall from Windows settings, or remove the `mumopolis` package (or delete
+the AppImage). Your keys and groups stay in the folder above; delete it if you
+want them gone.

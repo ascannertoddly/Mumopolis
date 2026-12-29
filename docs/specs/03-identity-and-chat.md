@@ -10,6 +10,8 @@ purpose label.
 - **ID-1** First run creates a person key and a device key. The person key
   certifies device keys. There are no passwords or accounts.
 - **ID-2** Private keys are protected with Windows DPAPI for the current user.
+  On Linux they are in files only that user can read (mode 0600), not
+  encrypted (A27).
 - **ID-3** Each person has a Mumble client certificate, shared by their
   devices, registered on the group's server at first connect so another member
   cannot take their name.

@@ -1,0 +1,142 @@
+# CI-11: the Linux packages. Runs by hand, on merge to main, or for a pull
+# request labelled build-linux. One build on the oldest system we support
+# (INS-10), then each package installed on clean systems (INS-13). Run by hand
+# with "publish" ticked, it also posts a test pre-release once all of that has
+# passed.
+name: Linux packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a test pre-release when every check passes (main only)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "mumble/**"
+      - "agent/**"
+      - "installer/linux/**"
+      - "tests/dialog_host.py"
+      - ".gitmodules"
+      - ".github/workflows/linux.yml"
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A release run is never cancelled, nor cancelled by a build (CI-4).
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.publish && 'release' || 'build' }}
+  cancel-in-progress: ${{ !inputs.publish }}
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-linux')
+    runs-on: ubuntu-24.04
+    # A container, so the oldest system does not depend on which runner images
+    # GitHub still offers.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    env:
+      CCACHE_DIR: /tmp/ccache
+    steps:
+      # Before the checkout, which needs git for the submodules.
+      - name: Install git
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates git >/dev/null
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: installer/linux/deps.sh
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/ccache
+          key: ccache-linux-packages-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
+          restore-keys: ccache-linux-packages-
+
+      - name: Build the four packages
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          installer/linux/build.sh "0.1.${{ github.run_number }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mumopolis-linux
+          path: build/linux/out/
+          retention-days: 14
+
+  install:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", package: "*.deb" }
+          - { image: "ubuntu:22.04", package: "*.AppImage" }
+          - { image: "ubuntu:26.04", package: "*.deb" }
+          - { image: "ubuntu:26.04", package: "*.AppImage" }
+          - { image: "debian:12", package: "*.deb" }
+          - { image: "debian:12", package: "*.AppImage" }
+          - { image: "fedora:latest", package: "*.rpm" }
+          - { image: "opensuse/tumbleweed:latest", package: "*.rpm" }
+          - { image: "archlinux:latest", package: "*.pkg.tar.zst" }
+    steps:
+      # Without git this downloads the files, which is all the test needs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mumopolis-linux
+          path: packages
+
+      - name: Install it, open every window, host and join
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          ( cd packages && sha256sum -c SHA256SUMS )
+          # The pattern is meant to expand, to the one package of its kind.
+          # shellcheck disable=SC2086
+          set -- packages/$PACKAGE
+          chmod +x "$1"
+          sh installer/linux/test-install.sh "$1"
+
+  release:
+    needs: [build, install]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mumopolis-linux
+          path: packages
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 0.1.${{ github.run_number }}
+        run: |
+          ( cd packages && sha256sum -c SHA256SUMS )
+          gh release create "linux-v$VERSION" --prerelease --target "$GITHUB_SHA" \
+            --title "Linux test build $VERSION" \
+            --notes-file installer/linux/release-notes.md packages/*

@@ -332,6 +332,18 @@ void Panel::setTunnel(const QString &state, const QString &detail) {
 void Panel::askToInstallTunnel() {
 	QMessageBox box(QMessageBox::Question, QLatin1String("Mumopolis"), QString(), QMessageBox::Cancel, this);
 	box.setTextFormat(Qt::RichText);
+#ifndef Q_OS_WIN
+	// INS-14: elsewhere the system's own package manager installs it.
+	box.setStandardButtons(QMessageBox::Close);
+	box.setText(tr("<p>The tunnel needs Cloudflare's tunnel program (cloudflared), which is not installed on this "
+				   "PC. Install it with your system's package manager or by following Cloudflare's instructions, "
+				   "then turn the tunnel on again.</p>"
+				   "<p>Your friends' connections then pass through Cloudflare. It cannot read them, but it sees your "
+				   "internet address and theirs.</p>"
+				   "<p><a href=\"https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/"
+				   "downloads/\">Cloudflare's instructions</a></p>"));
+	box.exec();
+#else
 	box.setText(tr("<p>Mumopolis can install Cloudflare's tunnel program (cloudflared) using Windows' own installer "
 				   "(winget). Installing it accepts Cloudflare's license and the installer's terms. Windows may ask "
 				   "for your permission.</p>"
@@ -344,6 +356,7 @@ void Panel::askToInstallTunnel() {
 	if (box.clickedButton() == install && m_hosting) {
 		sendTunnel(true, true);
 	}
+#endif
 }
 
 void Panel::sendTunnel(bool on, bool install) {

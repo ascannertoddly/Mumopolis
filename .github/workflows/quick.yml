@@ -41,7 +41,7 @@ jobs:
         run: actionlint
 
       - name: Shell lint
-        run: shellcheck tests/*.sh
+        run: shellcheck tests/*.sh installer/linux/*.sh
 
       - name: SEC-20 source check
         run: tests/sec20_source.sh
