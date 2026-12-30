@@ -49,6 +49,10 @@ public:
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
+	// Pictures dropped anywhere on the chat.
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragMoveEvent(QDragMoveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
 
 private:
 	void buildMenu();
@@ -65,7 +69,11 @@ private:
 	void rebuild();
 	void send();
 	void attach();
-	void sendPicture(const QImage &pasted);
+	/// Ask to send pictures that were pasted or dropped.
+	void offer(const Offered &pictures);
+	void sendOffered(const Offered &pictures, const QString &conversation);
+	/// Bring the chats back from the window of their own.
+	void closeSeparate();
 	void stickers();
 	void addSticker();
 	void listMenu(const QPoint &where);

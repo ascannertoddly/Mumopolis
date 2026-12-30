@@ -38,9 +38,12 @@ dotnet tool install --global wix --version 5.0.2
 if ($LASTEXITCODE -ne 0) { throw "could not install WiX" }
 wix extension add --global WixToolset.Firewall.wixext/5.0.2
 if ($LASTEXITCODE -ne 0) { throw "could not add the firewall extension" }
+wix extension add --global WixToolset.UI.wixext/5.0.2
+if ($LASTEXITCODE -ne 0) { throw "could not add the dialog extension" }
 
 $msi = "$out/Mumopolis-$Version-x64.msi"
 wix build "$PSScriptRoot/mumopolis.wxs" -arch x64 -ext WixToolset.Firewall.wixext `
+  -ext WixToolset.UI.wixext `
   -d "Version=$Version" -d "Stage=$stage" `
   -d "Icon=$root/mumble/icons/mumopolis.ico" -o $msi
 if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }

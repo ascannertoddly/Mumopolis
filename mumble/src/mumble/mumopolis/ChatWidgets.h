@@ -16,6 +16,8 @@
 #include <QtWidgets/QPlainTextEdit>
 
 class QHBoxLayout;
+class QDropEvent;
+class QMimeData;
 class QMovie;
 class QVBoxLayout;
 
@@ -109,8 +111,26 @@ private:
 	QJsonObject m_message;
 };
 
+/// Pictures on the clipboard or being dragged in. Files and the bytes of an
+/// animation are kept as they are, so that they still move.
+struct Offered {
+	QStringList files;
+	QByteArray data;
+	QImage image;
+	/// Only one frame of something that moves was copied.
+	bool stillOfAnimation = false;
+
+	bool empty() const { return files.isEmpty() && data.isEmpty() && image.isNull(); }
+};
+
+Offered offeredPictures(const QMimeData *source);
+
+/// Take a drag of pictures, always as a copy, so that the file they came from
+/// stays where it is. False, and nothing done, for anything else.
+bool acceptPictures(QDropEvent *event);
+
 /// Where a message is typed. Enter sends, Shift+Enter starts a new line, Tab
-/// finishes an "@name", and a pasted picture is offered for sending.
+/// finishes an "@name", and a pasted or dropped picture is offered for sending.
 class Input : public QPlainTextEdit {
 	Q_OBJECT
 
@@ -122,10 +142,13 @@ public:
 signals:
 	void send();
 	void escaped();
-	void picturePasted(const QImage &picture);
+	void offered(const Mumopolis::Offered &pictures);
 
 protected:
 	void keyPressEvent(QKeyEvent *event) override;
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragMoveEvent(QDragMoveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
 	bool canInsertFromMimeData(const QMimeData *source) const override;
 	void insertFromMimeData(const QMimeData *source) override;
 

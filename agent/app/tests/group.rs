@@ -199,6 +199,7 @@ const PING: u16 = 3;
 const USER_STATE: u16 = 9;
 const PERMISSION_DENIED: u16 = 12;
 const AUTHENTICATE: u16 = 2;
+const TEXT_MESSAGE: u16 = 11;
 const SERVER_SYNC: u16 = 5;
 
 impl Mumble {
@@ -241,30 +242,53 @@ impl Mumble {
 
     /// Set our own avatar; whether the server took it.
     async fn set_avatar(voice: &Voice, name: &str, picture: &[u8]) -> bool {
+        Self::set_own(voice, name, 0x5a, picture).await
+    }
+
+    /// Set our own comment; whether the server took it.
+    async fn set_comment(voice: &Voice, name: &str, comment: &str) -> bool {
+        Self::set_own(voice, name, 0x72, comment.as_bytes()).await
+    }
+
+    /// A message to the root channel; whether the server took it.
+    async fn send_text(voice: &Voice, name: &str, text: &str) -> bool {
+        let mut client = Self::login(voice, name).await;
+        // TextMessage.channel_id (field 3) and .message (field 5).
+        let mut body = vec![0x18, 0, 0x2a, u8::try_from(text.len()).unwrap()];
+        body.extend(text.as_bytes());
+        client.write(TEXT_MESSAGE, &body).await;
+        client.accepted().await
+    }
+
+    async fn set_own(voice: &Voice, name: &str, tag: u8, value: &[u8]) -> bool {
         let mut client = Self::login_without_sync(voice, name).await;
         let sync = client.expect(SERVER_SYNC).await;
         // ServerSync begins with our session number, field 1.
         assert_eq!(sync[0], 0x08);
         let end = sync[1..].iter().position(|b| b & 0x80 == 0).unwrap() + 2;
         let mut state = sync[..end].to_vec();
-        // UserState.texture is field 11.
-        state.push(0x5a);
-        let mut length = picture.len();
+        state.push(tag);
+        let mut length = value.len();
         while length >= 0x80 {
             state.push((length & 0x7f) as u8 | 0x80);
             length >>= 7;
         }
         state.push(length as u8);
-        state.extend(picture);
+        state.extend(value);
         client.write(USER_STATE, &state).await;
+        client.accepted().await
+    }
+
+    /// Whether what was just sent was taken.
+    async fn accepted(&mut self) -> bool {
         // Messages are handled in order, so a refusal arrives before the
         // answer to this ping.
-        client.write(PING, &[]).await;
+        self.write(PING, &[]).await;
         let answer = async {
             loop {
-                let kind = client.0.read_u16().await.expect("the server hung up");
-                let mut body = vec![0; client.0.read_u32().await.unwrap() as usize];
-                client.0.read_exact(&mut body).await.unwrap();
+                let kind = self.0.read_u16().await.expect("the server hung up");
+                let mut body = vec![0; self.0.read_u32().await.unwrap() as usize];
+                self.0.read_exact(&mut body).await.unwrap();
                 match kind {
                     PERMISSION_DENIED => return false,
                     PING => return true,
@@ -456,6 +480,9 @@ async fn cht12_the_voice_server_takes_an_avatar() {
             "a {size} byte avatar was refused"
         );
     }
+    // A comment is not a message: it is taken, while message text is not.
+    assert!(Mumble::set_comment(&voice, "Ann", "Plays on weekends").await);
+    assert!(!Mumble::send_text(&voice, "Ann", "Meet at eight").await);
     ann.stop().await;
     let _ = std::fs::remove_dir_all(&root);
 }

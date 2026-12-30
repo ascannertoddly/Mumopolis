@@ -10,8 +10,10 @@
 #include "Global.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QFileInfo>
 #include <QtCore/QSettings>
 #include <QtGui/QCloseEvent>
+#include <QtGui/QDropEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QFileDialog>
@@ -34,7 +36,7 @@ namespace Mumopolis {
 namespace {
 	constexpr int MAX_TEXT = 5000;
 
-	const char *const PICTURE_FILES = "*.png *.jpg *.jpeg *.gif *.webp";
+	const char *const PICTURE_FILES = "*.png *.apng *.jpg *.jpeg *.gif *.webp";
 
 	QString field(const QJsonObject &object, const char *name) {
 		return object.value(QLatin1String(name)).toString();
@@ -87,6 +89,8 @@ Chats::Chats(Controller *controller, MainWindow *window)
 	m_scroll->setWidget(body);
 	m_scroll->setWidgetResizable(true);
 	m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	// A scroll area takes drops for itself; these belong to the chat.
+	m_scroll->viewport()->setAcceptDrops(false);
 	layout->addWidget(m_scroll, 1);
 
 	auto *answering = new QHBoxLayout(m_answering);
@@ -146,8 +150,13 @@ Chats::Chats(Controller *controller, MainWindow *window)
 
 	connect(&m_pictures, &Pictures::wanted, this,
 			[this](const QString &id) { command("picture", { { QLatin1String("id"), id } }); });
-	connect(m_list, &QListWidget::itemClicked, this,
-			[this](QListWidgetItem *item) { select(item->data(Qt::UserRole).toString()); });
+	connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+		// The headings are clicked too, and are no conversation.
+		const QString id = item->data(Qt::UserRole).toString();
+		if (!id.isEmpty()) {
+			select(id);
+		}
+	});
 	connect(m_list, &QListWidget::customContextMenuRequested, this, &Chats::listMenu);
 	connect(m_older, &QPushButton::clicked, this, [this]() {
 		for (int i = 0; i < m_messages->count(); ++i) {
@@ -162,7 +171,11 @@ Chats::Chats(Controller *controller, MainWindow *window)
 	connect(m_send, &QPushButton::clicked, this, &Chats::send);
 	connect(m_input, &Input::escaped, this, &Chats::cancelAnswer);
 	connect(stop, &QToolButton::clicked, this, &Chats::cancelAnswer);
-	connect(m_input, &Input::picturePasted, this, &Chats::sendPicture);
+	connect(m_input, &Input::offered, this, &Chats::offer);
+	setAcceptDrops(true);
+	// The window of its own is not owned by the main one, so it is put away
+	// here when the app is closed.
+	connect(qApp, &QCoreApplication::aboutToQuit, this, &Chats::closeSeparate);
 	connect(m_attach, &QToolButton::clicked, this, &Chats::attach);
 	connect(m_sticker, &QToolButton::clicked, this, &Chats::stickers);
 	connect(m_emoji, &QToolButton::clicked, this, [this]() {
@@ -216,7 +229,9 @@ void Chats::buildMenu() {
 void Chats::popOut(bool out) {
 	QSettings().setValue(QLatin1String("mumopolis/separateChats"), out);
 	if (out && !m_separate) {
-		m_separate = new QWidget(m_window, Qt::Window);
+		// No parent: a window owned by the main one stays on top of it.
+		m_separate = new QWidget(nullptr, Qt::Window);
+		m_separate->setWindowIcon(m_window->windowIcon());
 		m_separate->setWindowTitle(tr("Mumopolis chats"));
 		auto *layout = new QVBoxLayout(m_separate);
 		m_dock->setWidget(nullptr);
@@ -230,12 +245,19 @@ void Chats::popOut(bool out) {
 		m_separate->installEventFilter(this);
 		m_separate->show();
 	} else if (!out && m_separate) {
-		QSettings().setValue(QLatin1String("mumopolis/chatWindow"), m_separate->saveGeometry());
-		m_dock->setWidget(this);
-		m_separate->deleteLater();
-		m_separate = nullptr;
+		closeSeparate();
 		m_dock->show();
 	}
+}
+
+void Chats::closeSeparate() {
+	if (!m_separate) {
+		return;
+	}
+	QSettings().setValue(QLatin1String("mumopolis/chatWindow"), m_separate->saveGeometry());
+	m_dock->setWidget(this);
+	m_separate->deleteLater();
+	m_separate = nullptr;
 }
 
 bool Chats::eventFilter(QObject *watched, QEvent *event) {
@@ -654,19 +676,82 @@ void Chats::attach() {
 	cancelAnswer();
 }
 
-void Chats::sendPicture(const QImage &pasted) {
-	if (pasted.isNull() || m_current.isEmpty()
-		|| !confirmed(window(), tr("Send a picture"), tr("Send the pasted picture?"))) {
+void Chats::offer(const Offered &pictures) {
+	if (m_current.isEmpty() || pictures.empty()) {
 		return;
 	}
-	QByteArray png;
-	QBuffer buffer(&png);
-	buffer.open(QIODevice::WriteOnly);
-	pasted.save(&buffer, "PNG");
-	command("send_picture", { { QLatin1String("conversation"), m_current },
-							  { QLatin1String("data"), QString::fromLatin1(png.toBase64()) },
-							  { QLatin1String("caption"), m_input->toPlainText().trimmed() } });
-	m_input->clear();
+	// Ask once the drop is over: the program it came from waits for that.
+	const QString to = m_current;
+	QTimer::singleShot(0, this, [this, pictures, to]() { sendOffered(pictures, to); });
+}
+
+void Chats::sendOffered(const Offered &pictures, const QString &conversation) {
+	QString question = tr("Send the pasted picture?");
+	if (pictures.files.size() == 1) {
+		question = tr("Send \"%1\"?").arg(QFileInfo(pictures.files.first()).fileName());
+	} else if (pictures.files.size() > 1) {
+		QStringList names;
+		for (const QString &path : pictures.files) {
+			names << QFileInfo(path).fileName();
+		}
+		question =
+			tr("Send these %1 pictures?").arg(names.size()) + QLatin1String("\n\n") + names.join(QLatin1Char('\n'));
+	} else if (pictures.stillOfAnimation) {
+		question += QLatin1String("\n\n")
+					+ tr("Only a still picture was copied, so it will not move. To send the animation, save it as "
+						 "a file and drag it here.");
+	}
+	if (!confirmed(window(), tr("Send a picture"), question)) {
+		return;
+	}
+	QList< QJsonObject > sources;
+	for (const QString &path : pictures.files) {
+		sources << QJsonObject{ { QLatin1String("path"), path } };
+	}
+	if (sources.isEmpty()) {
+		QByteArray data = pictures.data;
+		if (data.isEmpty()) {
+			QBuffer buffer(&data);
+			buffer.open(QIODevice::WriteOnly);
+			pictures.image.save(&buffer, "PNG");
+		}
+		sources << QJsonObject{ { QLatin1String("data"), QString::fromLatin1(data.toBase64()) } };
+	}
+	// What is typed, and the message being answered, go with the first.
+	const bool here = conversation == m_current;
+	for (int i = 0; i < sources.size(); ++i) {
+		QJsonObject rest = sources[i];
+		rest.insert(QLatin1String("conversation"), conversation);
+		if (i == 0 && here) {
+			rest.insert(QLatin1String("caption"), m_input->toPlainText().trimmed());
+			if (m_replyTo != 0) {
+				rest.insert(QLatin1String("reply_to"), row(m_replyTo));
+			}
+		}
+		command("send_picture", rest);
+	}
+	if (here) {
+		m_input->clear();
+		cancelAnswer();
+	}
+}
+
+void Chats::dragEnterEvent(QDragEnterEvent *event) {
+	if (!m_current.isEmpty()) {
+		acceptPictures(event);
+	}
+}
+
+void Chats::dragMoveEvent(QDragMoveEvent *event) {
+	if (!m_current.isEmpty()) {
+		acceptPictures(event);
+	}
+}
+
+void Chats::dropEvent(QDropEvent *event) {
+	if (!m_current.isEmpty() && acceptPictures(event)) {
+		offer(offeredPictures(event->mimeData()));
+	}
 }
 
 void Chats::stickers() {

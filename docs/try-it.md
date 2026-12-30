@@ -12,7 +12,7 @@ chat messages pass through only while the host's PC is on (docs/PLAN.md).
    and compare it with the `.sha256` file.
 3. Run it. The installer is not signed yet, so Windows says it protected your
    PC. Choose **More info**, then **Run anyway**. Leave SmartScreen and your
-   antivirus on.
+   antivirus on. When it asks whether to proceed, choose **Proceed**.
 4. Start **Mumopolis** from the Start menu and go through the sound setup.
 
 Both PCs need the same build. Older builds cannot talk to this one.

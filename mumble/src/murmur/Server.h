@@ -394,6 +394,8 @@ public:
 	static void hashAssign(QString &destination, QByteArray &hash, const QString &str);
 	static void hashAssign(QByteArray &destination, QByteArray &hash, const QByteArray &source);
 	bool isTextAllowed(QString &str, bool &changed);
+	// MUMOPOLIS: the length check for comments and channel descriptions.
+	bool isProfileTextAllowed(QString &str, bool &changed);
 
 	void setLiveConf(const QString &key, const QString &value);
 

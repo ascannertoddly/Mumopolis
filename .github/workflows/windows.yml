@@ -18,6 +18,7 @@ on:
       - "installer/**"
       - "!installer/linux/**"
       - "tests/coexist.ps1"
+      - "tests/installer_prompt.ps1"
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -109,6 +110,11 @@ jobs:
         run: |
           choco install mumble -y --no-progress
           if ($LASTEXITCODE -ne 0) { throw "could not install Mumble" }
+
+      # INS-2: opened by hand, the installer asks before it does anything.
+      - name: Ask before installing
+        shell: pwsh
+        run: tests/installer_prompt.ps1 -Msi (Get-Item build/installer/*.msi).FullName
 
       # INS-1, INS-2, INS-4, INS-9: install, check, remove.
       - name: Install and uninstall it

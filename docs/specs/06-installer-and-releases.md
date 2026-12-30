@@ -5,7 +5,9 @@
 - **INS-1** One installer (WiX, based on Mumble's) for Windows 10 and 11,
   64-bit, containing client, agent, server and notices.
 - **INS-2** Install needs administrator approval once, for program files and
-  firewall rules limited to our programs. Running does not.
+  firewall rules limited to our programs. Running does not. Opening the
+  installer asks "Proceed to install Mumopolis version X?" and changes nothing
+  unless the answer is Proceed. A silent install does not ask.
 - **INS-3** First-run wizard: name and avatar; microphone and speaker setup;
   create a group or paste an invite; connection check (router port, reachable,
   what to do if not); background and start-with-Windows choice; a plain summary

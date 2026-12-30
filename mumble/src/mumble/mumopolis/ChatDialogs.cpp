@@ -289,7 +289,11 @@ QList< QJsonObject > chatSettings(QWidget *parent, const QJsonObject &settings,
 	QListWidget *chosen = ticks(others, makers);
 	chosen->setMaximumHeight(120);
 	chosen->setEnabled(creator);
-	chosen->setVisible(before == 1);
+	// Hidden, not "set visible": a widget not yet in the window would flash up
+	// as a window of its own.
+	if (before != 1) {
+		chosen->hide();
+	}
 	group->addRow(chosen);
 	QObject::connect(who, &QComboBox::currentIndexChanged, &dialog,
 					 [chosen](int index) { chosen->setVisible(index == 1); });

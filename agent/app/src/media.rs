@@ -8,6 +8,7 @@ use std::io::Cursor;
 use anyhow::{bail, ensure, Context};
 use image::codecs::gif::{GifDecoder, GifEncoder, Repeat};
 use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
 use image::{
@@ -74,6 +75,15 @@ pub fn prepare(bytes: &[u8], purpose: Use) -> anyhow::Result<Prepared> {
                 decoder.set_limits(limits())?;
                 if let Some(animation) = animation(decoder.into_frames(), moving)? {
                     return Ok(animation);
+                }
+            }
+            // An animated PNG is told apart by what is inside it.
+            ImageFormat::Png => {
+                let decoder = PngDecoder::with_limits(Cursor::new(bytes), limits())?;
+                if decoder.is_apng()? {
+                    if let Some(animation) = animation(decoder.apng()?.into_frames(), moving)? {
+                        return Ok(animation);
+                    }
                 }
             }
             ImageFormat::WebP => {
@@ -225,6 +235,42 @@ mod tests {
         assert_eq!(frames, 4);
         // An avatar is still.
         assert!(prepare(&gif(3, 64), Use::Avatar).unwrap().kind == PictureKind::Png);
+    }
+
+    fn apng(frames: u32, side: u32) -> Vec<u8> {
+        let mut data = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut data, side, side);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_animated(frames, 0).unwrap();
+            encoder.set_frame_delay(1, 10).unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            for n in 0..frames {
+                let shade = u8::try_from(n * 70 % 250).unwrap();
+                let pixel = [shade, 0, 0, 255];
+                let image = pixel.repeat((side * side) as usize);
+                writer.write_image_data(&image).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        data
+    }
+
+    #[test]
+    fn cht19_animated_pngs_move_too() {
+        for purpose in [Use::Message, Use::Sticker] {
+            let made = prepare(&apng(3, 48), purpose).unwrap();
+            assert!(made.kind == PictureKind::Gif);
+            let frames = GifDecoder::new(Cursor::new(&made.data))
+                .unwrap()
+                .into_frames()
+                .count();
+            assert_eq!(frames, 3);
+        }
+        assert!(prepare(&apng(3, 48), Use::Avatar).unwrap().kind == PictureKind::Png);
+        // A still PNG stays one.
+        assert!(prepare(&png(48, 48), Use::Message).unwrap().kind == PictureKind::Png);
     }
 
     #[test]

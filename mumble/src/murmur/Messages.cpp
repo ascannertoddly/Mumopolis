@@ -943,7 +943,8 @@ void Server::msgUserState(ServerUser *uSource, MumbleProto::UserState &msg) {
 		}
 
 
-		if (!isTextAllowed(comment, changed)) {
+		// MUMOPOLIS: see isProfileTextAllowed().
+		if (!isProfileTextAllowed(comment, changed)) {
 			PERM_DENIED_TYPE(TextTooLong);
 			return;
 		}
@@ -1360,7 +1361,8 @@ void Server::msgChannelState(ServerUser *uSource, MumbleProto::ChannelState &msg
 	if (msg.has_description()) {
 		qsDesc       = u8(msg.description());
 		bool changed = false;
-		if (!isTextAllowed(qsDesc, changed)) {
+		// MUMOPOLIS: see isProfileTextAllowed().
+		if (!isProfileTextAllowed(qsDesc, changed)) {
 			PERM_DENIED_TYPE(TextTooLong);
 			return;
 		}

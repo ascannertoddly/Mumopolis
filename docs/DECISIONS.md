@@ -94,3 +94,4 @@ that builds it.
 | A34 | The group history limit, who may make channels and whether custom stickers are allowed are set in the group log. The limit is set by admins, the other two by the creator. | They must be the same for everyone and hard to forge. |
 | A35 | The agent decodes and re-encodes every picture, both when sending and when receiving. The client only shows pictures the agent made. | Removes hidden data such as where a photo was taken, and keeps hostile files away from the client's picture readers. |
 | A36 | Private keys for ML-KEM are kept beside the other keys; identities from earlier builds gain one and keep their person and device keys. | No one has to make a new identity, only new test groups. |
+| A37 | The voice server limits comments and channel descriptions like pictures, not like text messages, whose limit stays at 1 character. | Message text must not reach the voice server (SEC-7), but a comment is part of a profile. |

@@ -2608,6 +2608,14 @@ bool Server::isTextAllowed(QString &text, bool &changed) {
 	}
 }
 
+bool Server::isProfileTextAllowed(QString &text, bool &changed) {
+	// MUMOPOLIS: comments and channel descriptions are not messages. The agent
+	// sets the text message limit to 1 so that no message text reaches the
+	// voice server (SEC-7); these two have the limit for pictures instead.
+	isTextAllowed(text, changed);
+	return iMaxImageMessageLength == 0 || text.length() <= iMaxImageMessageLength;
+}
+
 bool Server::isChannelFull(Channel *c, ServerUser *u) {
 	if (u && hasPermission(u, c, ChanACL::Write)) {
 		return false;

@@ -621,9 +621,10 @@ void MainWindow::updateWindowTitle() {
 	setWindowTitle(title);
 
 	// MUMOPOLIS: no server browser, certificate screens or Mumble update check
-	// (VOI-6).
+	// (VOI-6), and no messages through the voice server (SEC-7).
 	if (Mumopolis::enabled()) {
-		for (QAction *action : { qaServerConnect, qaServerAddToFavorites, qaConfigCert, qaHelpVersionCheck }) {
+		for (QAction *action : { qaServerConnect, qaServerAddToFavorites, qaConfigCert, qaHelpVersionCheck,
+								 qaUserTextMessage, qaChannelSendMessage }) {
 			action->setVisible(false);
 		}
 	}

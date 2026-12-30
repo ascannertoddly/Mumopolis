@@ -1437,6 +1437,7 @@ dependencies = [
  "mumo-core",
  "mumo-windows",
  "netdev",
+ "png",
  "proptest",
  "quinn",
  "rcgen",

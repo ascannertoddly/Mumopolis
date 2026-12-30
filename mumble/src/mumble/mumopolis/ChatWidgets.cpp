@@ -2,6 +2,7 @@
 #include "ChatWidgets.h"
 
 #include <QtCore/QDateTime>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
@@ -9,6 +10,7 @@
 #include <QtCore/QUrl>
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QDropEvent>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
 #include <QtGui/QKeyEvent>
@@ -330,7 +332,11 @@ MessageWidget::MessageWidget(Pictures *pictures, const QJsonObject &message, con
 	more->setText(emoji("⋯"));
 	more->setAutoRaise(true);
 	more->setToolTip(tr("Reply, react and more"));
-	more->setVisible(!flag(message, "deleted"));
+	// Only ever hidden here: showing a widget that is not yet in the window
+	// would flash it up as a window of its own.
+	if (flag(message, "deleted")) {
+		more->hide();
+	}
 	head->addWidget(more);
 	body->addLayout(head);
 
@@ -501,13 +507,85 @@ void Input::keyPressEvent(QKeyEvent *event) {
 	QPlainTextEdit::keyPressEvent(event);
 }
 
+Offered offeredPictures(const QMimeData *source) {
+	Offered found;
+	static const QStringList kinds{ QStringLiteral("png"),  QStringLiteral("apng"), QStringLiteral("jpg"),
+									QStringLiteral("jpeg"), QStringLiteral("gif"),  QStringLiteral("webp") };
+	// Files copied or dragged from a folder. Nothing is fetched from a web
+	// address.
+	for (const QUrl &url : source->urls()) {
+		if (url.isLocalFile() && kinds.contains(QFileInfo(url.toLocalFile()).suffix().toLower())) {
+			found.files << url.toLocalFile();
+		}
+	}
+	if (!found.files.isEmpty()) {
+		return found;
+	}
+	for (const char *format :
+		 { "image/gif", "image/apng", "image/webp", "application/x-qt-windows-mime;value=\"GIF\"" }) {
+		if (source->hasFormat(QLatin1String(format))) {
+			found.data = source->data(QLatin1String(format));
+			if (!found.data.isEmpty()) {
+				return found;
+			}
+		}
+	}
+	const QString html = source->hasHtml() ? source->html() : QString();
+	// A picture written into the web page itself.
+	static const QRegularExpression inside(
+		QStringLiteral("<img[^>]+src=[\"']data:image/(?:gif|apng|webp);base64,([A-Za-z0-9+/=]+)"),
+		QRegularExpression::CaseInsensitiveOption);
+	const QRegularExpressionMatch match = inside.match(html);
+	if (match.hasMatch()) {
+		found.data = QByteArray::fromBase64(match.captured(1).toLatin1());
+		return found;
+	}
+	if (source->hasImage()) {
+		found.image = qvariant_cast< QImage >(source->imageData());
+		static const QRegularExpression animated(QStringLiteral("\\.(?:gif|apng)\\b"),
+												 QRegularExpression::CaseInsensitiveOption);
+		found.stillOfAnimation = animated.match(html).hasMatch() || animated.match(source->text()).hasMatch();
+	}
+	return found;
+}
+
+bool acceptPictures(QDropEvent *event) {
+	if (offeredPictures(event->mimeData()).empty()) {
+		return false;
+	}
+	event->setDropAction(Qt::CopyAction);
+	event->accept();
+	return true;
+}
+
+void Input::dragEnterEvent(QDragEnterEvent *event) {
+	if (!acceptPictures(event)) {
+		QPlainTextEdit::dragEnterEvent(event);
+	}
+}
+
+void Input::dragMoveEvent(QDragMoveEvent *event) {
+	if (!acceptPictures(event)) {
+		QPlainTextEdit::dragMoveEvent(event);
+	}
+}
+
+void Input::dropEvent(QDropEvent *event) {
+	if (!acceptPictures(event)) {
+		QPlainTextEdit::dropEvent(event);
+		return;
+	}
+	emit offered(offeredPictures(event->mimeData()));
+}
+
 bool Input::canInsertFromMimeData(const QMimeData *source) const {
-	return source->hasImage() || QPlainTextEdit::canInsertFromMimeData(source);
+	return !offeredPictures(source).empty() || QPlainTextEdit::canInsertFromMimeData(source);
 }
 
 void Input::insertFromMimeData(const QMimeData *source) {
-	if (source->hasImage()) {
-		emit picturePasted(qvariant_cast< QImage >(source->imageData()));
+	const Offered pictures = offeredPictures(source);
+	if (!pictures.empty()) {
+		emit offered(pictures);
 		return;
 	}
 	QPlainTextEdit::insertFromMimeData(source);
