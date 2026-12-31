@@ -12,12 +12,13 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/PluginUpdater.cpp` | No plugin update check or download | SEC-20 |
 | `src/murmur/Register.cpp` | No public server registration | SEC-20 |
 | `src/mumble/CMakeLists.txt` | `crash-report` off by default | SEC-20 |
-| `src/mumble/CMakeLists.txt` | Build the files in `src/mumble/mumopolis/` | ARC-1 |
+| `src/mumble/CMakeLists.txt` | Build the files in `src/mumble/mumopolis/`, the chat ones outside the unity build | ARC-1 |
 | `src/mumble/main.cpp` | Start the agent instead of the server list; no certificate wizard; accept `mumopolis://` | ARC-1, INV-1, VOI-6 |
 | `src/mumble/MainWindow.cpp`, `.h` | Connect to the agent's port; hide the text box; window name | ARC-4, SEC-7, VOI-7 |
 | `src/mumble/ServerHandler.cpp` | Require the server certificate the agent names; send no text messages | ARC-4, SEC-7 |
-| `src/mumble/MainWindow.cpp` | Hide Connect, favourites, certificate wizard and version check; open invite links | VOI-6, INV-1 |
+| `src/mumble/MainWindow.cpp` | Hide Connect, favourites, certificate wizard, version check and Send Message; open invite links | VOI-6, INV-1, SEC-7 |
 | `src/mumble/MainWindow.cpp` | Tell the group panel when voice disconnects, for its Connect button | VOI-6 |
+| `src/mumble/MainWindow.cpp` | "Change Avatar" and "Remove Avatar" go through the agent, so chat and voice show the same picture | CHT-12 |
 | `src/mumble/SocketRPC.cpp` | Pass `mumopolis://` links to the running app | INV-1 |
 | `src/mumble/About.cpp`, `main.cpp` | Our name, crediting Mumble | VOI-7 |
 | `src/mumble/main.cpp` | `--mumopolis-uninstall` asks whether to delete keys and groups | INS-4 |
@@ -29,6 +30,11 @@ then compare `mumble/.gitmodules` with the root `.gitmodules`.
 | `src/mumble/Global.cpp`, `Database.cpp` | Never move or open Mumble's files | INS-9 |
 | `src/mumble/os_win.cpp`, `os_early_win.cpp`, `mumble.rc.in` | Our own taskbar identity, registry key and file name | INS-9 |
 | `src/mumble/MainWindow.cpp` | No `mumble://` entries in the Windows jump list | INS-9 |
+| `src/murmur/Messages.cpp`; new `Mumopolis.cpp`, `.h` | Members are who the agent says they are, and are registered | VOI-8 |
+| `src/Group.cpp`, `src/ACL.cpp`, `src/murmur/ServerUser.h` | The group's admins are server admins; the creator cannot be locked out | VOI-9, VOI-10 |
+| `src/murmur/Messages.cpp`, `Server.cpp` | No kick or ban of the creator; no address bans between agent and server | VOI-10, VOI-11 |
+| `src/murmur/Server.cpp`, `.h`, `CMakeLists.txt` | Read the agent's member list; build it | VOI-8 |
+| `src/murmur/Messages.cpp`, `Server.cpp`, `.h` | Comments and channel descriptions have the picture length limit | SEC-7, A37 |
 
 `src/mumble/mumopolis/` is new code of ours. Without the agent program beside
 it, the client behaves as Mumble does.

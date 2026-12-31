@@ -240,6 +240,12 @@ bool Group::appliesToUser(const Channel &currentChannel, const Channel &aclChann
 			channel = channel->cParent;
 		}
 
+		// MUMOPOLIS: the group's admins are members of "admin" everywhere
+		// (VOI-9).
+		if (user.bMumopolisAdmin && groupSpecification == QLatin1String("admin")) {
+			return !invert;
+		}
+
 		while (!groupStack.isEmpty()) {
 			const Group *group = groupStack.pop();
 			// Negative entries in qsTemporary are sessions, so unregistered users (iId == -1) must not be looked up

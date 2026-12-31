@@ -17,6 +17,7 @@
 #include "Ban.h"
 #include "ChannelListenerManager.h"
 #include "DBWrapper.h"
+#include "Mumopolis.h" // MUMOPOLIS:
 #include "HostAddress.h"
 #include "Mumble.pb.h"
 #include "MumbleProtocol.h"
@@ -338,6 +339,14 @@ public:
 
 	DBWrapper m_dbWrapper;
 
+	// MUMOPOLIS: the group's members (VOI-8). The code is in Mumopolis.cpp.
+	MumopolisRoster m_mumopolis;
+	void mumopolisStart();
+	void mumopolisRefresh();
+	bool mumopolisIsOwner(const ServerUser &user);
+	QString mumopolisName(const QString &wanted, int ownID);
+	int mumopolisAuthenticate(ServerUser &user, const QString &password);
+
 	void addListener(QHash< ServerUser *, VolumeAdjustment > &listeners, ServerUser &user, const Channel &channel);
 	void processMsg(ServerUser *u, Mumble::Protocol::AudioData audioData, AudioReceiverBuffer &buffer,
 					Mumble::Protocol::UDPAudioEncoder< Mumble::Protocol::Role::Server > &encoder);
@@ -385,6 +394,8 @@ public:
 	static void hashAssign(QString &destination, QByteArray &hash, const QString &str);
 	static void hashAssign(QByteArray &destination, QByteArray &hash, const QByteArray &source);
 	bool isTextAllowed(QString &str, bool &changed);
+	// MUMOPOLIS: the length check for comments and channel descriptions.
+	bool isProfileTextAllowed(QString &str, bool &changed);
 
 	void setLiveConf(const QString &key, const QString &value);
 

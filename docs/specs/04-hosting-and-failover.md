@@ -58,7 +58,8 @@ M0 and replace the estimate.
   group log (GRP-1) and merged like the rest of it (GRP-3). A new host builds
   its server from the log before accepting anyone. A change made on a host that
   no admin signed is not carried over. Registrations come from the membership
-  list (ID-3).
+  list (ID-3). Until this is built, admin roles come from the log (VOI-9), while
+  channels, permissions and bans stay in the database of the PC that hosts.
 
 ## Several servers on one PC
 

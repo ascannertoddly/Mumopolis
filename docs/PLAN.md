@@ -54,14 +54,28 @@ not start the next one with an open high-severity finding.
 
 ### M2: Permanent chat
 
-- Encrypted history, sync between members, group channels, direct messages,
-  images and files, avatars, history limits (spec 03).
-- Sealed copies of direct messages held by friends for offline recipients
-  (CHT-13). A small addition on top of sync; build it last in this milestone.
-- **Security gate:** SEC-7 to SEC-11 and SEC-21; the host's disk and memory dumps of the
-  server process contain no message text; removed members get no new keys.
-- **Exit:** a member offline for a day catches up completely from any peer,
-  including direct messages whose sender has since gone offline.
+Built in this order, each step tested on Linux before the next:
+
+1. The avatar limit on the voice server.
+2. Post-quantum sealing (CRY-2), before any history is stored.
+3. Encrypted message database (CHT-11).
+4. Sync through the host with no duplicates (CHT-3, CHT-15).
+5. Channels, "general" and who may make them (CHT-16).
+6. Direct messages, private group chats, holding and receipts (CHT-13, CHT-14).
+7. Chat in the main window and the pop-out (spec 05).
+8. Pictures, links, emoji, stickers, replies, reactions, mentions,
+   notifications (CHT-18, CHT-19).
+9. Avatars in chat and voice (CHT-12).
+10. History limit, editing and deleting (CHT-10, CHT-17).
+11. Security gate, then a Windows build for the developer to test. No Linux
+    packages and no merge to main until that test is done.
+
+- **Security gate:** SEC-7 to SEC-11, SEC-21 and SEC-26; the host's disk and
+  memory dumps of the server process contain no message text; removed members
+  get no new keys.
+- **Exit:** a member offline for a day catches up completely, including direct
+  messages whose sender has since gone offline. A day is only the test: there is
+  no time limit on delivery.
 
 ### M3: Staying up
 

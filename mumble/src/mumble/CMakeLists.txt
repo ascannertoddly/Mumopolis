@@ -178,6 +178,12 @@ set(MUMBLE_SOURCES
 	"LookConfig.ui"
 	"MainWindow.cpp"
 	# MUMOPOLIS: the screens for groups, invites and chat.
+	"mumopolis/ChatDialogs.cpp"
+	"mumopolis/ChatDialogs.h"
+	"mumopolis/ChatWidgets.cpp"
+	"mumopolis/ChatWidgets.h"
+	"mumopolis/Chats.cpp"
+	"mumopolis/Chats.h"
 	"mumopolis/Controller.cpp"
 	"mumopolis/Controller.h"
 	"mumopolis/Panel.cpp"
@@ -350,6 +356,15 @@ set(MUMBLE_SOURCES
 
 	"mumble.qrc"
 	"${CMAKE_SOURCE_DIR}/themes/DefaultTheme.qrc"
+)
+
+# MUMOPOLIS: the Windows build merges sources into one unit, where the small
+# file-local helpers of the chat sources would collide.
+set_source_files_properties(
+	"mumopolis/ChatDialogs.cpp"
+	"mumopolis/ChatWidgets.cpp"
+	"mumopolis/Chats.cpp"
+	PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE
 )
 
 add_library(smallft STATIC "${3RDPARTY_DIR}/smallft/smallft.cpp")

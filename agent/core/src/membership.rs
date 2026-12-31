@@ -3,6 +3,7 @@
 //! members from the same operations in any order of arrival.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -14,8 +15,22 @@ use crate::{Error, Result};
 pub const MAX_MEMBERS: usize = 25;
 /// Bounds on untrusted input.
 pub const MAX_OPS: usize = 2000;
-pub const MAX_OP_BYTES: usize = 16 * 1024;
+/// Room for a new group key sealed to every member (about 1.3 kB each).
+pub const MAX_OP_BYTES: usize = 64 * 1024;
 const MAX_PARENTS: usize = 16;
+
+/// CHT-16: live channels besides "general".
+pub const MAX_CHANNELS: usize = 50;
+/// Older keys handed to a new member (CHT-5), newest kept.
+const MAX_EARLIER_KEYS: usize = 200;
+/// CHT-10: how long history is kept unless an admin says otherwise, in days.
+pub const DEFAULT_HISTORY_DAYS: u32 = 365;
+
+pub type ChannelId = [u8; 16];
+/// The channel every group has (CHT-16). A name, not a secret.
+pub const GENERAL: ChannelId = *b"general\0\0\0\0\0\0\0\0\0";
+/// Where news that is not a chat message goes: avatars and stickers.
+pub const META: ChannelId = *b"meta\0\0\0\0\0\0\0\0\0\0\0\0";
 
 /// The hash of the `Create` operation.
 pub type GroupId = Hash;
@@ -40,7 +55,7 @@ impl KeyShare {
     pub fn new<'a>(key: &Key, devices: impl IntoIterator<Item = &'a DeviceCert>) -> Result<Self> {
         let sealed = devices
             .into_iter()
-            .map(|d| Ok((d.device, crypto::seal(&d.box_key, Self::CONTEXT, key)?)))
+            .map(|d| Ok((d.device, crypto::seal(d.seal_to(), Self::CONTEXT, key)?)))
             .collect::<Result<_>>()?;
         Ok(Self {
             key_id: key_id(key),
@@ -51,12 +66,14 @@ impl KeyShare {
     pub fn open(&self, identity: &Identity) -> Option<Key> {
         let device = identity.device_id();
         let (_, sealed) = self.sealed.iter().find(|(d, _)| *d == device)?;
-        let plain = crypto::open(&identity.box_secret(), Self::CONTEXT, sealed).ok()?;
+        let plain = crypto::open(&identity.open_with(), Self::CONTEXT, sealed).ok()?;
         let key: Key = plain.try_into().ok()?;
         (key_id(&key) == self.key_id).then_some(key)
     }
 }
 
+// Admissions carry whole keys; there are never many of these in memory.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     /// The first operation. Its author is the creator and root of trust.
@@ -69,6 +86,8 @@ pub enum Action {
         name: String,
         device: DeviceCert,
         key: KeyShare,
+        /// CHT-5: earlier group keys, sealed to the new device.
+        earlier: Option<EarlierKeys>,
     },
     /// INV-4: carries the new group key for those who remain.
     Remove {
@@ -83,6 +102,61 @@ pub enum Action {
     Rotate {
         key: KeyShare,
     },
+    /// CHT-16.
+    CreateChannel {
+        id: ChannelId,
+        name: String,
+    },
+    RenameChannel {
+        id: ChannelId,
+        name: String,
+    },
+    DeleteChannel {
+        id: ChannelId,
+    },
+    /// Who besides the creator may make channels.
+    SetChannelMakers {
+        everyone: bool,
+        people: Vec<PersonId>,
+    },
+    /// CHT-19.
+    SetStickers {
+        custom: bool,
+    },
+    /// CHT-5 and CHT-10. Zero days keeps history for good.
+    SetHistory {
+        days: u32,
+        share_with_new: bool,
+    },
+}
+
+impl Action {
+    /// Whether only an admin may take this action, so that a demotion also
+    /// undoes it when the two happen apart (GRP-3).
+    fn needs_admin(&self) -> bool {
+        matches!(
+            self,
+            Self::Admit { .. } | Self::Rotate { .. } | Self::SetHistory { .. }
+        )
+    }
+}
+
+/// Which keys these are is public, so that a host knows what a member can read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlierKeys {
+    pub ids: Vec<KeyId>,
+    sealed: Sealed,
+}
+
+impl EarlierKeys {
+    const CONTEXT: &'static [u8] = b"mumopolis v1 earlier group keys";
+
+    fn open(&self, identity: &Identity) -> Vec<Key> {
+        let Ok(plain) = crypto::open(&identity.open_with(), Self::CONTEXT, &self.sealed) else {
+            return Vec::new();
+        };
+        crypto::decode(&plain, MAX_EARLIER_KEYS * 32 + 8).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,9 +211,26 @@ impl SignedOp {
                 check_name(name)?;
                 check_name(creator_name)?;
             }
-            Action::Admit { name, device, .. } => {
+            Action::Admit {
+                name,
+                device,
+                earlier,
+                ..
+            } => {
                 check_name(name)?;
                 device.verify()?;
+                if earlier
+                    .as_ref()
+                    .is_some_and(|e| e.ids.len() > MAX_EARLIER_KEYS)
+                {
+                    return Err(Error::TooLarge);
+                }
+            }
+            Action::CreateChannel { name, .. } | Action::RenameChannel { name, .. } => {
+                check_name(name)?;
+            }
+            Action::SetChannelMakers { people, .. } if people.len() > MAX_MEMBERS => {
+                return Err(Error::TooLarge);
             }
             _ => {}
         }
@@ -167,6 +258,19 @@ pub struct State {
     /// Some member lacks the current key, or a non-member has it. An admin
     /// must add a `Rotate`.
     pub needs_rotation: bool,
+    /// Channels besides "general".
+    pub channels: BTreeMap<ChannelId, ChannelInfo>,
+    pub everyone_makes_channels: bool,
+    pub channel_makers: BTreeSet<PersonId>,
+    pub custom_stickers: bool,
+    pub history_days: u32,
+    pub share_history: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelInfo {
+    pub name: String,
+    pub maker: PersonId,
 }
 
 impl State {
@@ -178,6 +282,35 @@ impl State {
 
     pub fn is_admin(&self, person: &PersonId) -> bool {
         self.members.get(person).is_some_and(|m| m.admin)
+    }
+
+    /// CHT-16.
+    pub fn may_make_channels(&self, person: &PersonId) -> bool {
+        self.members.contains_key(person)
+            && (*person == self.creator
+                || self.everyone_makes_channels
+                || self.channel_makers.contains(person))
+    }
+
+    /// Whether this person may rename or delete the channel.
+    pub fn may_change_channel(&self, person: &PersonId, channel: &ChannelId) -> bool {
+        self.channels.get(channel).is_some_and(|c| {
+            self.members.contains_key(person) && (*person == self.creator || c.maker == *person)
+        })
+    }
+
+    /// Whether `channel` is one that messages can be posted in.
+    pub fn has_channel(&self, channel: &ChannelId) -> bool {
+        *channel == GENERAL || *channel == META || self.channels.contains_key(channel)
+    }
+
+    fn name_taken(&self, name: &str, but: Option<&ChannelId>) -> bool {
+        let name = name.to_lowercase();
+        name == "general"
+            || self
+                .channels
+                .iter()
+                .any(|(id, c)| Some(id) != but && c.name.to_lowercase() == name)
     }
 
     fn devices(&self) -> impl Iterator<Item = &DeviceCert> {
@@ -196,6 +329,9 @@ struct Node {
 pub struct Log {
     group: GroupId,
     nodes: BTreeMap<OpId, Node>,
+    /// Worked out once per change: every chat message asks.
+    state: OnceLock<State>,
+    keys: OnceLock<(DeviceId, BTreeMap<KeyId, Key>)>,
 }
 
 impl Log {
@@ -224,6 +360,8 @@ impl Log {
         let mut log = Self {
             group,
             nodes: BTreeMap::new(),
+            state: OnceLock::new(),
+            keys: OnceLock::new(),
         };
         log.merge(ops)?;
         if !log.nodes.contains_key(&group) {
@@ -316,6 +454,7 @@ impl Log {
                 }
                 return Err(Error::Malformed);
             }
+            self.forget();
             for id in ready {
                 let (signed, body) = waiting.remove(&id).expect("listed above");
                 let mut depth = 0;
@@ -341,6 +480,11 @@ impl Log {
         Ok(added.len())
     }
 
+    fn forget(&mut self) {
+        self.state.take();
+        self.keys.take();
+    }
+
     fn heads(&self) -> Vec<OpId> {
         let mut heads: BTreeSet<OpId> = self.nodes.keys().copied().collect();
         for node in self.nodes.values() {
@@ -356,7 +500,7 @@ impl Log {
     }
 
     pub fn state(&self) -> State {
-        self.replay().finish()
+        self.state.get_or_init(|| self.replay().finish()).clone()
     }
 
     fn replay(&self) -> Replay {
@@ -414,9 +558,12 @@ impl Log {
         }
         for strike in &accepted {
             let person = target(strike).expect("only strikes are accepted");
+            let removal = matches!(self.nodes[strike].body.action, Action::Remove { .. });
             valid.retain(|id| {
                 let body = &self.nodes[id].body;
-                let theirs = body.author.person == person && target(id).is_none();
+                let theirs = body.author.person == person
+                    && target(id).is_none()
+                    && (removal || body.action.needs_admin());
                 let readmits = matches!(&body.action, Action::Admit { device, .. } if device.person == person)
                     && matches!(self.nodes[strike].body.action, Action::Remove { .. });
                 !((theirs || readmits) && self.concurrent(strike, id))
@@ -435,26 +582,39 @@ impl Log {
         let Some(state) = state else {
             return matches!(body.action, Action::Create { .. });
         };
-        let is_admin = state
-            .state
+        let state = &state.state;
+        let Some(member) = state
             .members
             .get(&author.person)
-            .is_some_and(|m| m.admin && m.devices.iter().any(|d| d.device == author.device));
-        if !is_admin {
+            .filter(|m| m.devices.iter().any(|d| d.device == author.device))
+        else {
             return false;
-        }
+        };
+        let creator = author.person == state.creator;
         match &body.action {
             Action::Create { .. } => false,
             Action::Admit { device, .. } => {
-                state.state.members.len() < MAX_MEMBERS
-                    && !state.state.members.contains_key(&device.person)
-                    && state.state.person_of(&device.device).is_none()
+                member.admin
+                    && state.members.len() < MAX_MEMBERS
+                    && !state.members.contains_key(&device.person)
+                    && state.person_of(&device.device).is_none()
             }
             // The creator cannot be removed or demoted (GRP-2).
             Action::Remove { person, .. } | Action::SetAdmin { person, .. } => {
-                *person != state.state.creator && state.state.members.contains_key(person)
+                member.admin && *person != state.creator && state.members.contains_key(person)
             }
-            Action::Rotate { .. } => true,
+            Action::Rotate { .. } | Action::SetHistory { .. } => member.admin,
+            Action::SetChannelMakers { .. } | Action::SetStickers { .. } => creator,
+            Action::CreateChannel { id, name } => {
+                state.may_make_channels(&author.person)
+                    && !state.has_channel(id)
+                    && state.channels.len() < MAX_CHANNELS
+                    && !state.name_taken(name, None)
+            }
+            Action::RenameChannel { id, name } => {
+                state.may_change_channel(&author.person, id) && !state.name_taken(name, Some(id))
+            }
+            Action::DeleteChannel { id } => state.may_change_channel(&author.person, id),
         }
     }
 
@@ -486,6 +646,12 @@ impl Log {
                             members: BTreeMap::from([(body.author.person, creator)]),
                             key_id: key.key_id,
                             needs_rotation: false,
+                            channels: BTreeMap::new(),
+                            everyone_makes_channels: false,
+                            channel_makers: BTreeSet::new(),
+                            custom_stickers: true,
+                            history_days: DEFAULT_HISTORY_DAYS,
+                            share_history: true,
                         },
                         holders: BTreeMap::new(),
                         seniority: BTreeMap::from([(body.author.person, seniority)]),
@@ -497,7 +663,12 @@ impl Log {
                     let replay = replay.as_mut().expect("checked by `allowed`");
                     let members = &mut replay.state.members;
                     match action {
-                        Action::Admit { name, device, key } => {
+                        Action::Admit {
+                            name,
+                            device,
+                            key,
+                            earlier,
+                        } => {
                             members.insert(
                                 device.person,
                                 Member {
@@ -509,6 +680,9 @@ impl Log {
                             );
                             replay.seniority.entry(device.person).or_insert(seniority);
                             replay.hold(key);
+                            for id in earlier.iter().flat_map(|e| &e.ids) {
+                                replay.holders.entry(*id).or_default().insert(device.device);
+                            }
                         }
                         Action::Remove { person, key } => {
                             members.remove(person);
@@ -524,6 +698,37 @@ impl Log {
                             replay.state.key_id = key.key_id;
                             replay.hold(key);
                         }
+                        Action::CreateChannel { id, name } => {
+                            replay.state.channels.insert(
+                                *id,
+                                ChannelInfo {
+                                    name: name.clone(),
+                                    maker: body.author.person,
+                                },
+                            );
+                        }
+                        Action::RenameChannel { id, name } => {
+                            if let Some(channel) = replay.state.channels.get_mut(id) {
+                                channel.name.clone_from(name);
+                            }
+                        }
+                        Action::DeleteChannel { id } => {
+                            replay.state.channels.remove(id);
+                        }
+                        Action::SetChannelMakers { everyone, people } => {
+                            replay.state.everyone_makes_channels = *everyone;
+                            replay.state.channel_makers = people.iter().copied().collect();
+                        }
+                        Action::SetStickers { custom } => {
+                            replay.state.custom_stickers = *custom;
+                        }
+                        Action::SetHistory {
+                            days,
+                            share_with_new,
+                        } => {
+                            replay.state.history_days = *days;
+                            replay.state.share_history = *share_with_new;
+                        }
                         Action::Create { .. } => unreachable!("only the first operation"),
                     }
                 }
@@ -532,19 +737,101 @@ impl Log {
         replay
     }
 
+    fn shares(&self) -> impl Iterator<Item = &KeyShare> {
+        self.nodes.values().filter_map(|n| match &n.body.action {
+            Action::Create { key, .. }
+            | Action::Admit { key, .. }
+            | Action::Remove { key, .. }
+            | Action::Rotate { key } => Some(key),
+            _ => None,
+        })
+    }
+
     /// The group key that new messages use, if this device was given it.
     pub fn current_key(&self, identity: &Identity) -> Option<Key> {
         let wanted = self.state().key_id;
-        self.nodes
-            .values()
-            .filter_map(|n| match &n.body.action {
-                Action::Create { key, .. }
-                | Action::Admit { key, .. }
-                | Action::Remove { key, .. }
-                | Action::Rotate { key } => (key.key_id == wanted).then_some(key),
-                Action::SetAdmin { .. } => None,
-            })
+        self.shares()
+            .filter(|share| share.key_id == wanted)
             .find_map(|share| share.open(identity))
+    }
+
+    /// Every group key this device was given, current and earlier (CHT-5).
+    pub fn keys(&self, identity: &Identity) -> BTreeMap<KeyId, Key> {
+        let device = identity.device_id();
+        let (kept_for, kept) = self.keys.get_or_init(|| (device, self.open_keys(identity)));
+        if *kept_for == device {
+            kept.clone()
+        } else {
+            self.open_keys(identity)
+        }
+    }
+
+    fn open_keys(&self, identity: &Identity) -> BTreeMap<KeyId, Key> {
+        let mut keys: BTreeMap<KeyId, Key> = self
+            .shares()
+            .filter_map(|share| share.open(identity).map(|key| (share.key_id, key)))
+            .collect();
+        for node in self.nodes.values() {
+            if let Action::Admit {
+                device,
+                earlier: Some(earlier),
+                ..
+            } = &node.body.action
+            {
+                if device.device == identity.device_id() {
+                    keys.extend(earlier.open(identity).into_iter().map(|k| (key_id(&k), k)));
+                }
+            }
+        }
+        keys
+    }
+
+    /// Whether this device was ever given the key, so that a host need not send
+    /// what a member cannot read.
+    pub fn was_given(&self, device: &DeviceId, key: &KeyId) -> bool {
+        self.nodes.values().any(|n| match &n.body.action {
+            Action::Create { key: share, .. }
+            | Action::Remove { key: share, .. }
+            | Action::Rotate { key: share } => {
+                share.key_id == *key && share.sealed.iter().any(|(d, _)| d == device)
+            }
+            Action::Admit {
+                device: admitted,
+                key: share,
+                earlier,
+                ..
+            } => {
+                admitted.device == *device
+                    && (share.key_id == *key
+                        || earlier.as_ref().is_some_and(|e| e.ids.contains(key)))
+            }
+            _ => false,
+        })
+    }
+
+    /// Whose device this is or was, and the name they were admitted under, for
+    /// reading history from someone who has since left.
+    pub fn person_ever(&self, device: &DeviceId) -> Option<(PersonId, String)> {
+        self.nodes.values().find_map(|n| match &n.body.action {
+            Action::Create { creator_name, .. } if n.body.author.device == *device => {
+                Some((n.body.author.person, creator_name.clone()))
+            }
+            Action::Admit {
+                name, device: d, ..
+            } if d.device == *device => Some((d.person, name.clone())),
+            _ => None,
+        })
+    }
+
+    /// The name someone was last admitted under.
+    pub fn name_ever(&self, person: &PersonId) -> Option<String> {
+        self.nodes.values().find_map(|n| match &n.body.action {
+            Action::Create { creator_name, .. } if n.body.author.person == *person => {
+                Some(creator_name.clone())
+            }
+            Action::Admit { name, device, .. } if device.person == *person => Some(name.clone()),
+            _ => None,
+        })
     }
 
     /// Sign a new operation on top of everything known, and add it. Fails if
@@ -565,7 +852,8 @@ impl Log {
         // that the caller learns about refusals.
         if !self.allowed(Some(&before), &id) {
             self.nodes.remove(&id);
-            return Err(Error::NotAllowed("only admins can change the group"));
+            self.forget();
+            return Err(Error::NotAllowed("you may not make that change"));
         }
         Ok(op)
     }
@@ -599,14 +887,64 @@ impl Log {
             .current_key(identity)
             .ok_or(Error::NotAllowed("this device lacks the group key"))?;
         let share = KeyShare::new(&key, [&device])?;
+        let earlier = if state.share_history {
+            let mut keys = self.keys(identity);
+            keys.remove(&state.key_id);
+            let keys: Vec<Key> = keys.into_values().take(MAX_EARLIER_KEYS).collect();
+            (!keys.is_empty())
+                .then(|| {
+                    Ok::<_, Error>(EarlierKeys {
+                        ids: keys.iter().map(key_id).collect(),
+                        sealed: crypto::seal(
+                            device.seal_to(),
+                            EarlierKeys::CONTEXT,
+                            &crypto::encode(&keys),
+                        )?,
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
         self.append(
             identity,
             Action::Admit {
                 name: name.to_owned(),
                 device,
                 key: share,
+                earlier,
             },
         )
+    }
+
+    /// Add operations that a member sent, if each is one they may take now.
+    /// Nothing is added otherwise.
+    pub fn accept(&mut self, author: &DeviceId, ops: Vec<SignedOp>) -> Result<()> {
+        let mut added = Vec::new();
+        let result = ops.into_iter().try_for_each(|op| {
+            let id = op.id();
+            if self.nodes.contains_key(&id) {
+                return Ok(());
+            }
+            if op.author()? != *author {
+                return Err(Error::NotAllowed("that change is someone else's"));
+            }
+            let before = self.replay();
+            self.merge([op])?;
+            added.push(id);
+            if self.allowed(Some(&before), &id) {
+                Ok(())
+            } else {
+                Err(Error::NotAllowed("you may not make that change"))
+            }
+        });
+        if result.is_err() {
+            for id in added {
+                self.nodes.remove(&id);
+            }
+            self.forget();
+        }
+        result
     }
 
     /// INV-4 and SEC-9: removal and the new key are one operation.

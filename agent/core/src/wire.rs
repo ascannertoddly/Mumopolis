@@ -5,14 +5,92 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat::Envelope;
 use crate::crypto::{self, Hash};
+use crate::history::{self, ChannelMessage, MessageId, Receipt};
 use crate::identity::{DeviceCert, DeviceId, PersonId};
+use crate::membership::ChannelId;
 use crate::membership::SignedOp;
 use crate::Result;
 
 /// SEC-4: a peer that is not yet a member may only send this much at once.
-pub const MAX_STRANGER_FRAME: usize = 2 * 1024;
+pub const MAX_STRANGER_FRAME: usize = 4 * 1024;
 /// Large enough for a whole membership log.
-pub const MAX_MEMBER_FRAME: usize = 4 * 1024 * 1024;
+pub const MAX_MEMBER_FRAME: usize = 8 * 1024 * 1024;
+
+/// The newest message a PC has from one device in one channel (CHT-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Head {
+    pub channel: ChannelId,
+    pub device: DeviceId,
+    pub seq: u64,
+    pub id: MessageId,
+}
+
+/// The largest piece of a picture sent at once (CHT-8).
+pub const CHUNK: usize = 256 * 1024;
+
+/// A member's request about permanent chat. The host gives exactly one
+/// `Answer` to each, and a member sends the next only after it, so nothing
+/// queues up without limit.
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Ask {
+    /// What do you have beyond this?
+    Pull {
+        heads: Vec<Head>,
+    },
+    /// What I wrote that you do not have.
+    Push {
+        messages: Vec<ChannelMessage>,
+        envelopes: Vec<history::Envelope>,
+    },
+    /// These envelopes reached me.
+    Ack(Vec<Receipt>),
+    /// I have these receipts for what I sent.
+    Seen(Vec<[u8; 16]>),
+    BlobGet {
+        id: Hash,
+        offset: u32,
+    },
+    BlobPut {
+        id: Hash,
+        offset: u32,
+        total: u32,
+        /// For a private conversation, so it counts against what a host holds.
+        waiting: bool,
+        data: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Answer {
+    Batch {
+        messages: Vec<ChannelMessage>,
+        envelopes: Vec<history::Envelope>,
+        /// For what this member sent earlier.
+        receipts: Vec<Receipt>,
+        /// What the host has from this member's device.
+        heads: Vec<Head>,
+        more: bool,
+    },
+    Stored {
+        messages: Vec<MessageId>,
+        envelopes: Vec<[u8; 16]>,
+        /// Not taken: the host holds as much as it may (CHT-14).
+        full: Vec<[u8; 16]>,
+    },
+    Done,
+    /// Empty when the host does not have it.
+    Blob {
+        id: Hash,
+        offset: u32,
+        total: u32,
+        data: Vec<u8>,
+    },
+    BlobStored {
+        id: Hash,
+        next: u32,
+        full: bool,
+    },
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct JoinRequest {
@@ -40,6 +118,7 @@ pub enum ToHost {
     Ops(Vec<SignedOp>),
     Refuse(DeviceId),
     Chat(Envelope),
+    History(Ask),
 }
 
 /// Why the host said no, so that the newcomer knows what to do next.
@@ -71,9 +150,14 @@ pub enum ToMember {
         tunnel: Option<String>,
     },
     Ops(Vec<SignedOp>),
+    /// The whole log, to replace the member's: a change of theirs was refused.
+    Log(Vec<SignedOp>),
     /// People waiting for approval. Sent to admins only.
     Pending(Vec<Pending>),
     Chat(Envelope),
+    History(Answer),
+    /// Something new is waiting: ask.
+    Poke,
     Removed(PersonId),
     /// The host's addresses or tunnel changed (CON-10, CON-12).
     Addresses {

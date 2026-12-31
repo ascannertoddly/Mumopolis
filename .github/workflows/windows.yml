@@ -18,6 +18,7 @@ on:
       - "installer/**"
       - "!installer/linux/**"
       - "tests/coexist.ps1"
+      - "tests/installer_prompt.ps1"
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -32,6 +33,9 @@ concurrency:
   cancel-in-progress: ${{ !inputs.publish }}
 
 env:
+  # SQLCipher's OpenSSL is built from source and needs a full Perl; the one
+  # that comes with Git's shell lacks modules.
+  OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
   VCPKG_ENV_SHA256: d994e320e8eae891ef3c68b4c27800a60b5c99b8b67a1bc7bc0f15216931e17c
 
 jobs:
@@ -106,6 +110,11 @@ jobs:
         run: |
           choco install mumble -y --no-progress
           if ($LASTEXITCODE -ne 0) { throw "could not install Mumble" }
+
+      # INS-2: opened by hand, the installer asks before it does anything.
+      - name: Ask before installing
+        shell: pwsh
+        run: tests/installer_prompt.ps1 -Msi (Get-Item build/installer/*.msi).FullName
 
       # INS-1, INS-2, INS-4, INS-9: install, check, remove.
       - name: Install and uninstall it

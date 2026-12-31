@@ -4,8 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The longest line accepted from the client.
-pub const MAX_LINE: usize = 64 * 1024;
+use crate::talk::{Conversation, MessageView, Picture, Sticker};
+
+/// The longest line accepted from the client: room for a pasted 10 MB picture.
+pub const MAX_LINE: usize = 14 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -51,7 +53,137 @@ pub enum Command {
         #[serde(default)]
         install: bool,
     },
+
+    // Permanent chat (spec 03). A `conversation` is as `Conversations` names it.
+    Messages {
+        conversation: String,
+        /// Only those before this row.
+        #[serde(default)]
+        before: Option<i64>,
+    },
+    Say {
+        conversation: String,
+        text: String,
+        /// The row of the message answered.
+        #[serde(default)]
+        reply_to: Option<i64>,
+    },
+    /// A picture from a file, or pasted as Base64.
+    SendPicture {
+        conversation: String,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        caption: String,
+        #[serde(default)]
+        reply_to: Option<i64>,
+    },
+    /// One of the group's stickers, or one that came with the app.
+    SendSticker {
+        conversation: String,
+        #[serde(default)]
+        sticker: Option<String>,
+        #[serde(default)]
+        path: Option<String>,
+        /// One drawn by the client, as Base64.
+        #[serde(default)]
+        data: Option<String>,
+    },
+    Edit {
+        row: i64,
+        text: String,
+    },
+    Delete {
+        row: i64,
+    },
+    React {
+        row: i64,
+        emoji: String,
+        on: bool,
+    },
+    MarkRead {
+        conversation: String,
+    },
+    /// Start a direct conversation.
+    Direct {
+        person: String,
+    },
+    StartChat {
+        name: String,
+        people: Vec<String>,
+    },
+    CreateChannel {
+        name: String,
+    },
+    RenameChannel {
+        conversation: String,
+        name: String,
+    },
+    DeleteChannel {
+        conversation: String,
+    },
+    ChannelMakers {
+        everyone: bool,
+        people: Vec<String>,
+    },
+    CustomStickers {
+        on: bool,
+    },
+    History {
+        days: u32,
+        share_with_new: bool,
+    },
+    /// Settings of this PC.
+    MySettings {
+        #[serde(default)]
+        direct_days: Option<u32>,
+        #[serde(default)]
+        held_limit_mb: Option<u32>,
+    },
+    /// Ask for a picture's bytes.
+    Picture {
+        id: String,
+    },
+    AddSticker {
+        name: String,
+        path: String,
+    },
+    RemoveSticker {
+        sticker: String,
+    },
+    /// CHT-12: this person's picture, everywhere or only in this group. No
+    /// path removes it; for one group that means using the usual one again.
+    Avatar {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        this_group: bool,
+    },
     Quit {},
+}
+
+/// What may be changed in the open group, and this PC's chat settings.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatSettings {
+    pub history_days: u32,
+    pub share_history: bool,
+    pub everyone_makes_channels: bool,
+    pub channel_makers: Vec<String>,
+    pub may_make_channels: bool,
+    pub custom_stickers: bool,
+    pub admin: bool,
+    pub creator: bool,
+    pub hosting: bool,
+    pub direct_days: u32,
+    pub held_limit_mb: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PersonPicture {
+    pub person: String,
+    pub picture: Picture,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -160,5 +292,51 @@ pub enum Event {
     },
     Error {
         message: String,
+    },
+    /// The open group's conversations, after every change.
+    Conversations {
+        conversations: Vec<Conversation>,
+        settings: ChatSettings,
+    },
+    Messages {
+        conversation: String,
+        before: Option<i64>,
+        messages: Vec<MessageView>,
+        more: bool,
+    },
+    /// One message was added or changed. `new` marks someone else's that has
+    /// just arrived.
+    Message {
+        message: MessageView,
+        new: bool,
+    },
+    MessageGone {
+        row: i64,
+    },
+    /// A conversation that was asked for is ready to show.
+    Opened {
+        conversation: String,
+    },
+    /// A picture that was not here has arrived.
+    PictureReady {
+        id: String,
+    },
+    /// A picture, written out again for display (SEC-10).
+    PictureData {
+        id: String,
+        data: String,
+    },
+    Stickers {
+        stickers: Vec<Sticker>,
+    },
+    /// Who in the group has a picture of themselves.
+    Avatars {
+        people: Vec<PersonPicture>,
+    },
+    /// This person's picture for the open group, to set on the voice server
+    /// too. Empty if none.
+    MyAvatar {
+        data: String,
+        this_group: bool,
     },
 }

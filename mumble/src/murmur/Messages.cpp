@@ -232,8 +232,11 @@ void Server::msgAuthenticate(ServerUser *uSource, MumbleProto::Authenticate &msg
 
 	// Fetch ID and stored username.
 	// This function needs to support the fact that sessions may go away.
-	int id = authenticate(uSource->qsName, pw, static_cast< int >(uSource->uiSession), uSource->qslEmail,
-						  uSource->qsHash, uSource->bVerified, uSource->peerCertificateChain());
+	// MUMOPOLIS: in a private group the agent says who each connection is (VOI-8).
+	int id = m_mumopolis.active()
+				 ? mumopolisAuthenticate(*uSource, pw)
+				 : authenticate(uSource->qsName, pw, static_cast< int >(uSource->uiSession), uSource->qslEmail,
+								uSource->qsHash, uSource->bVerified, uSource->peerCertificateChain());
 
 	uSource->iId = id >= 0 ? id : -1;
 
@@ -940,7 +943,8 @@ void Server::msgUserState(ServerUser *uSource, MumbleProto::UserState &msg) {
 		}
 
 
-		if (!isTextAllowed(comment, changed)) {
+		// MUMOPOLIS: see isProfileTextAllowed().
+		if (!isProfileTextAllowed(comment, changed)) {
 			PERM_DENIED_TYPE(TextTooLong);
 			return;
 		}
@@ -1274,6 +1278,11 @@ void Server::msgUserRemove(ServerUser *uSource, MumbleProto::UserRemove &msg) {
 		PERM_DENIED(uSource, c, perm);
 		return;
 	}
+	// MUMOPOLIS: the group's creator cannot be removed (GRP-2, VOI-10).
+	if (pDstServerUser->bMumopolisOwner && pDstServerUser != uSource) {
+		PERM_DENIED(uSource, c, perm);
+		return;
+	}
 
 	if (ban) {
 		// Before Mumble 1.6, a ban meant certificate and IP ban. This is the fallback.
@@ -1283,6 +1292,13 @@ void Server::msgUserRemove(ServerUser *uSource, MumbleProto::UserRemove &msg) {
 
 		// User might not even have a certificate
 		banCertificate &= !pDstServerUser->qsHash.isEmpty();
+
+		// MUMOPOLIS: an address ban would shut out everyone, so ban the
+		// certificate instead (VOI-11).
+		if (m_mumopolis.active() && pDstServerUser->peerAddress().isLoopback()) {
+			banIP          = false;
+			banCertificate = !pDstServerUser->qsHash.isEmpty();
+		}
 
 		if (!banIP && !banCertificate) {
 			// No ban method specified
@@ -1345,7 +1361,8 @@ void Server::msgChannelState(ServerUser *uSource, MumbleProto::ChannelState &msg
 	if (msg.has_description()) {
 		qsDesc       = u8(msg.description());
 		bool changed = false;
-		if (!isTextAllowed(qsDesc, changed)) {
+		// MUMOPOLIS: see isProfileTextAllowed().
+		if (!isProfileTextAllowed(qsDesc, changed)) {
 			PERM_DENIED_TYPE(TextTooLong);
 			return;
 		}

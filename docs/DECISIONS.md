@@ -25,13 +25,21 @@
 | D19 | A PC outside the group may host although its owner could listen to voice. The group is warned; voice is not end to end encrypted in version 1 (LND-13, 2026-12-27). |
 | D20 | M1 must connect friends without a manual port forward, also when UPnP and NAT-PMP fail, and find a host again when its IP or tunnel address changes. Hole punching, the lookup network and the one-click Cloudflare tunnel move from M3 and M4 into M1, ahead of M2 (2026-12-27). |
 | D21 | Make desktop Linux test builds now, as AppImage, `.deb`, `.rpm` and pacman packages, built on the oldest distribution practical (2026-12-29). |
+| D22 | In M2 chat syncs through the hosting PC. While it is off, messages wait on the sender's PC. Friends' PCs take over hosting in M3 (2026-12-29). |
+| D23 | Chat history is kept one year by default and the limit can be changed. Messages for someone offline are kept until delivered, however long that takes. Replaces the history part of D11 and the 30 days of A6 (2026-12-29). |
+| D24 | Post-quantum protection for the keys that keep chat secret now; post-quantum signatures later (2026-12-29). |
+| D25 | Test groups made with earlier builds are recreated, not converted (2026-12-29). |
+| D26 | Private group chats among chosen members, beside channels and direct messages. Text channels are separate from voice rooms (2026-12-29). |
+| D27 | The creator controls who makes channels; a channel's maker and the creator rename or delete it. People edit and delete their own messages; admins delete in channels (2026-12-29). |
+| D28 | Animated custom stickers, added by anyone unless the creator turns them off; people can stop or disable animation. Same avatar in every group unless chosen otherwise. Pictures only in M2, other files later. Desktop notifications, unread counts, replies, reactions, mentions (2026-12-29). |
+| D29 | The pop-out is one window with all chats, the list of them on the right. A host holds up to 900 MB of waiting messages, adjustable under advanced settings. Links show their address before opening, with no previews (2026-12-29). |
 
 ### Outcome of the condition in D12
 
 It is easy enough, so it is included, in M2. It reuses the sync and encryption
 that group chat already needs. The added work is a sealed envelope type, rules
-for holding, expiring and deleting envelopes, a delivery receipt, and tests. No
-new connection type or cryptography is needed (spec 03, CHT-6 and CHT-13).
+for holding and deleting envelopes, a delivery receipt, and tests (spec 03,
+CHT-6 and CHT-13).
 
 ### Effect of D15
 
@@ -55,7 +63,7 @@ that builds it.
 | A3 | Agents talk over QUIC; the Mumble server listens only on localhost. | One port to open, members-only access, forward secrecy. |
 | A4 | Mumble code is imported with `git subtree`. | One repository, and upstream fixes can still be merged. |
 | A5 | One server process per hosted server. | Isolation without Mumble's GPL-licensed Ice control interface. |
-| A6 | Friends who hold a direct message see who it is for, its size and when it arrived, not who sent it or what it says. Copies expire after 30 days. | Limits what a holder learns and how much it stores. |
+| A6 | Whoever holds a direct message sees who it is for, its size and when it arrived, not who sent it or what it says, from the envelope. A hosting PC can still tell which member's connection handed it over. | Limits what a holder learns. |
 | A7 | The background mode is a per-user tray process, not a Windows service. | Runs without administrator rights. It only runs while the user is signed in. |
 | A8 | Voice starts at 40 kbit/s (Mumble's client default). | Mumble's server default (558 kbit/s) is an upper limit, not a sensible starting quality. |
 | A9 | The base is Mumble's 1.6.x branch (commit in `docs/upstream-changes.md`), not the 1.5.x stable releases. | 1.6 reworks the server database, which the fork would otherwise have to move to later. It was at release candidate 2 when imported. |
@@ -79,3 +87,11 @@ that builds it.
 | A27 | On Linux, keys are protected by file permissions only. | It works on every desktop, with or without a keyring. Another program running as the same user could read them. A keyring can come later. |
 | A28 | The Linux packages are made with linuxdeploy and nFPM from one build in an Ubuntu 22.04 container. Electron's builder is not used. | Mumopolis is a Qt program, not an Electron one. The container does not disappear when GitHub retires its 22.04 runners. 22.04 is the oldest Ubuntu with the Qt 6.2 that Mumble needs. |
 | A29 | The `.deb`, `.rpm` and pacman packages carry the same libraries as the AppImage. | Library versions differ between distributions, so packages that used each system's own would need one build per distribution. The cost is size, and that fixes to these libraries arrive only with a new Mumopolis build. That includes OpenSSL, so that no system's version matters; plain `libssl.so` links beside it keep Qt from loading a second one. |
+| A30 | The agent writes a small file naming the members, their roles and which connection is whose, and Mumble's server reads it (VOI-8). | The agent already knows who is calling from their device key. Trusting a certificate hash that a member reports would let one claim another's, and Mumble's own remote control (Ice) is GPL-licensed (A5). |
+| A31 | A group admin is a voice server admin. There is no separate voice role. | One place to manage it, "Make admin" in the member list, and it follows the group log to a new host later (HST-11). |
+| A32 | A full host keeps what it holds and takes no more, and the sender's copy waits (CHT-14). | Nothing that someone was told would arrive is thrown away. |
+| A33 | Direct messages and private group chats are sealed to each person separately, without a shared chat key. | At 25 members the extra size is small, and there is no key to hand over or rotate. |
+| A34 | The group history limit, who may make channels and whether custom stickers are allowed are set in the group log. The limit is set by admins, the other two by the creator. | They must be the same for everyone and hard to forge. |
+| A35 | The agent decodes and re-encodes every picture, both when sending and when receiving. The client only shows pictures the agent made. | Removes hidden data such as where a photo was taken, and keeps hostile files away from the client's picture readers. |
+| A36 | Private keys for ML-KEM are kept beside the other keys; identities from earlier builds gain one and keep their person and device keys. | No one has to make a new identity, only new test groups. |
+| A37 | The voice server limits comments and channel descriptions like pictures, not like text messages, whose limit stays at 1 character. | Message text must not reach the voice server (SEC-7), but a comment is part of a profile. |

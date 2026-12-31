@@ -621,9 +621,10 @@ void MainWindow::updateWindowTitle() {
 	setWindowTitle(title);
 
 	// MUMOPOLIS: no server browser, certificate screens or Mumble update check
-	// (VOI-6).
+	// (VOI-6), and no messages through the voice server (SEC-7).
 	if (Mumopolis::enabled()) {
-		for (QAction *action : { qaServerConnect, qaServerAddToFavorites, qaConfigCert, qaHelpVersionCheck }) {
+		for (QAction *action : { qaServerConnect, qaServerAddToFavorites, qaConfigCert, qaHelpVersionCheck,
+								 qaUserTextMessage, qaChannelSendMessage }) {
 			action->setVisible(false);
 		}
 	}
@@ -4260,6 +4261,11 @@ void MainWindow::openSelfCommentDialog() {
 }
 
 void MainWindow::changeServerTexture() {
+	// MUMOPOLIS: one picture for chat and voice (CHT-12).
+	if (Mumopolis::chooseAvatar()) {
+		return;
+	}
+
 	QPair< QByteArray, QImage > choice = openImageFile();
 	if (choice.first.isEmpty())
 		return;
@@ -4271,6 +4277,11 @@ void MainWindow::changeServerTexture() {
 }
 
 void MainWindow::removeServerTexture() {
+	// MUMOPOLIS: the chat picture goes too (CHT-12).
+	if (Mumopolis::removeAvatar()) {
+		return;
+	}
+
 	Global::get().sh->setUserTexture(Global::get().uiSession, QByteArray());
 }
 

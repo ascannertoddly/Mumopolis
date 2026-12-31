@@ -1,6 +1,7 @@
 // MUMOPOLIS: new file.
 #include "Controller.h"
 
+#include "Chats.h"
 #include "Panel.h"
 #include "SetupDialog.h"
 
@@ -23,6 +24,7 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtGui/QScreen>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QListWidget>
 #include <QtWidgets/QMessageBox>
@@ -174,6 +176,22 @@ void askToForget() {
 	}
 }
 
+bool chooseAvatar() {
+	if (!running) {
+		return false;
+	}
+	running->chats()->chooseAvatar();
+	return true;
+}
+
+bool removeAvatar() {
+	if (!running) {
+		return false;
+	}
+	running->chats()->removeAvatar();
+	return true;
+}
+
 void voiceDisconnected() {
 	if (running) {
 		running->showVoice(false);
@@ -232,8 +250,24 @@ bool certificateMatches(const QByteArray &der) {
 }
 
 Controller::Controller(MainWindow *window) : QObject(window), m_window(window), m_panel(new Panel(this, window)) {
+	// UI-1: the chats, then the group beside them, right of the voice rooms.
+	m_chats = new Chats(this, window);
 	window->addDockWidget(Qt::RightDockWidgetArea, m_panel);
-	connect(window, &MainWindow::serverSynchronized, this, [this]() { showVoice(true); });
+	window->splitDockWidget(window->findChild< QDockWidget * >(QLatin1String("qdwMumopolisChats")), m_panel,
+							Qt::Horizontal);
+	if (!QSettings().value(QLatin1String("mumopolis/sized"), false).toBool()) {
+		QSettings().setValue(QLatin1String("mumopolis/sized"), true);
+		// The first time, room for all of it. Once the window is up, or Mumble's
+		// own layout would undo it.
+		QTimer::singleShot(500, window, [window]() {
+			const QRect room = window->screen()->availableGeometry();
+			window->resize(qMin(1360, room.width()), qMin(780, room.height() - 40));
+		});
+	}
+	connect(window, &MainWindow::serverSynchronized, this, [this]() {
+		showVoice(true);
+		m_chats->voiceJoined();
+	});
 	connect(&m_agent, &QProcess::readyReadStandardOutput, this, &Controller::readEvents);
 	connect(&m_agent, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
 		if (!m_stopping) {
@@ -349,6 +383,7 @@ void Controller::handle(const QJsonObject &event) {
 		send({ { QLatin1String("cmd"), QLatin1String("open") }, { QLatin1String("group"), wanted } });
 	} else if (kind == QLatin1String("groups")) {
 		const QString open = event.value(QLatin1String("open")).toString();
+		m_chats->handle(kind, event);
 		m_panel->setGroups(event.value(QLatin1String("groups")).toArray(), open);
 		if (open.isEmpty()) {
 			m_window->on_qaServerDisconnect_triggered();
@@ -363,6 +398,7 @@ void Controller::handle(const QJsonObject &event) {
 		}
 		m_openGroup = event.value(QLatin1String("group")).toString();
 		m_panel->setGroup(event);
+		m_chats->handle(kind, event);
 	} else if (kind == QLatin1String("voice")) {
 		connectVoice(event);
 	} else if (kind == QLatin1String("invite")) {
@@ -386,9 +422,13 @@ void Controller::handle(const QJsonObject &event) {
 	} else if (kind == QLatin1String("removed")) {
 		m_window->on_qaServerDisconnect_triggered();
 		m_panel->clearGroup();
+		m_chats->clear();
 		m_panel->setStatus(tr("You are no longer in that group."));
 	} else if (kind == QLatin1String("error")) {
 		m_panel->showProblem(event.value(QLatin1String("message")).toString());
+	} else {
+		// Permanent chat.
+		m_chats->handle(kind, event);
 	}
 }
 

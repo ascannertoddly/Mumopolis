@@ -51,6 +51,7 @@ member's old copies.
 | SEC-23 | A stand-by PC never receives chat keys, history or sealed messages. |
 | SEC-24 | Lending needs both the owner's and the group's permission, is signed, and can be ended by either. |
 | SEC-25 | Groups hosted on one PC cannot reach each other's data, and lending stays within the owner's limits. |
+| SEC-26 | No key, password, nonce or salt is fixed in the program (CRY-1); keys that protect chat are sealed with X25519 and ML-KEM-768 (CRY-2). |
 
 ## Notes on the Mumble base
 
@@ -60,6 +61,8 @@ member's old copies.
 - Server settings: public registration off, unencrypted ping replies off on
   private servers, IP-based auto-ban off (all clients arrive from localhost;
   the agent does rate limiting).
+- The server is told by its agent who each connection is, and refuses any it is
+  not told about (VOI-8).
 - Build without Ice.
 
 ## Outbound connections

@@ -27,6 +27,43 @@
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
 
+    <!-- INS-2: opening the file asks first. The standard dialogs show progress
+         and how it ended; a silent install shows none of this. -->
+    <UI Id="ConfirmUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <Dialog Id="ConfirmDlg" Width="260" Height="90" Title="[ProductName] Setup">
+        <Control Id="Question" Type="Text" X="20" Y="20" Width="220" Height="30"
+                 Text="Proceed to install Mumopolis version [ProductVersion]?" />
+        <Control Id="Proceed" Type="PushButton" X="116" Y="62" Width="60" Height="17"
+                 Default="yes" Text="Proceed">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="182" Y="62" Width="60" Height="17"
+                 Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <InstallUISequence>
+        <Show Dialog="ConfirmDlg" Before="ProgressDlg" Condition="NOT Installed" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+
     <Feature Id="Main" Title="Mumopolis">
       <ComponentGroupRef Id="Programs" />
     </Feature>

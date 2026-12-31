@@ -28,3 +28,30 @@ Test each against the upstream client before release:
   screens, which non-technical users do not need.
 - **VOI-7** Use the Mumopolis name and icon, not Mumble's, and credit Mumble in
   the About dialog.
+
+## Who may do what on a group's voice server
+
+- **VOI-8** The server lets on only connections its agent vouches for. The agent
+  tells it which member each one is, from the device keys it has already
+  checked, so no member has to be believed. Each member is registered at once,
+  under the name the group knows them by. A direct connection to the server is
+  refused even with its password, and so is SuperUser.
+- **VOI-9** The group's creator and admins are the server's admins: they make
+  permanent channels, edit permissions, move, kick and ban. Members make only
+  temporary channels. "Make admin" in the member list takes effect within
+  seconds, without reconnecting. Hosting gives no rights of its own, so a
+  friend who lends a PC gains none.
+- **VOI-10** Another admin cannot kick or ban the creator, and no permission
+  rule can lock the creator out (GRP-2).
+- **VOI-11** A ban is of one person's certificate, never of an address: every
+  member reaches the server from the host's own PC. Removing someone from the
+  group also removes their registration.
+
+## Chat window
+
+- **UI-1** Chat is part of the main window. The list of channels and private
+  chats is a column on the right, the messages fill the space to its left.
+- **UI-2** "Pop out chat" moves all chats into their own window. Closing it
+  keeps the app running, and the menu brings it back.
+- **UI-3** Settings and things rarely used are in menus, leaving the window for
+  chatting and voice. The limit for waiting messages is under advanced settings.
