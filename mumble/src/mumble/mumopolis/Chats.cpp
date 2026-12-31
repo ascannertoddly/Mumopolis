@@ -709,13 +709,14 @@ void Chats::sendOffered(const Offered &pictures, const QString &conversation) {
 		sources << QJsonObject{ { QLatin1String("path"), path } };
 	}
 	if (sources.isEmpty()) {
-		QByteArray data = pictures.data;
-		if (data.isEmpty()) {
-			QBuffer buffer(&data);
+		// Not called "data": Windows refuses a name that hides QWidget's.
+		QByteArray bytes = pictures.data;
+		if (bytes.isEmpty()) {
+			QBuffer buffer(&bytes);
 			buffer.open(QIODevice::WriteOnly);
 			pictures.image.save(&buffer, "PNG");
 		}
-		sources << QJsonObject{ { QLatin1String("data"), QString::fromLatin1(data.toBase64()) } };
+		sources << QJsonObject{ { QLatin1String("data"), QString::fromLatin1(bytes.toBase64()) } };
 	}
 	// What is typed, and the message being answered, go with the first.
 	const bool here = conversation == m_current;
