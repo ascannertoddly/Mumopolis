@@ -11,27 +11,28 @@ packages are not signed.
 
 | Your system | Download |
 |---|---|
-| Windows 10 or 11, 64-bit | [Mumopolis-0.1.60-x64.msi](https://github.com/ascannertoddly/Mumopolis/releases/download/windows-v0.1.60/Mumopolis-0.1.60-x64.msi) |
-| Ubuntu, Debian, Mint | [mumopolis_0.1.9-1_amd64.deb](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis_0.1.9-1_amd64.deb) |
-| Fedora, openSUSE | [mumopolis-0.1.9-1.x86_64.rpm](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis-0.1.9-1.x86_64.rpm) |
-| Arch, Manjaro | [mumopolis-0.1.9-1-x86_64.pkg.tar.zst](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/mumopolis-0.1.9-1-x86_64.pkg.tar.zst) |
-| Any of these Linux systems | [Mumopolis-0.1.9-x86_64.AppImage](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/Mumopolis-0.1.9-x86_64.AppImage) |
+| Windows 10 or 11, 64-bit | [Mumopolis-0.1.70-x64.msi](https://github.com/ascannertoddly/Mumopolis/releases/download/windows-v0.1.70/Mumopolis-0.1.70-x64.msi) |
+| Ubuntu, Debian, Mint | [mumopolis_0.1.20-1_amd64.deb](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.20/mumopolis_0.1.20-1_amd64.deb) |
+| Fedora, openSUSE | [mumopolis-0.1.20-1.x86_64.rpm](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.20/mumopolis-0.1.20-1.x86_64.rpm) |
+| Arch, Manjaro | [mumopolis-0.1.20-1-x86_64.pkg.tar.zst](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.20/mumopolis-0.1.20-1-x86_64.pkg.tar.zst) |
+| Any of these Linux systems | [Mumopolis-0.1.20-x86_64.AppImage](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.20/Mumopolis-0.1.20-x86_64.AppImage) |
 
 The Windows checksum is in the
-[.sha256 file](https://github.com/ascannertoddly/Mumopolis/releases/download/windows-v0.1.60/Mumopolis-0.1.60-x64.msi.sha256),
-and Linux checksums are in [SHA256SUMS](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.9/SHA256SUMS). Newer builds, if any,
+[.sha256 file](https://github.com/ascannertoddly/Mumopolis/releases/download/windows-v0.1.70/Mumopolis-0.1.70-x64.msi.sha256),
+and Linux checksums are in [SHA256SUMS](https://github.com/ascannertoddly/Mumopolis/releases/download/linux-v0.1.20/SHA256SUMS). Newer builds, if any,
 are on the [Releases page](https://github.com/ascannertoddly/Mumopolis/releases). Everyone in a group should use builds
 published at the same time, because older builds may not be able to talk to
-newer ones.
+newer ones. **Coming from an earlier test build?** Remove your test group and
+make it again; old groups are not converted.
 
 ### Install on Windows
 
 1. Optional check, in PowerShell: run
-   `Get-FileHash .\Mumopolis-0.1.60-x64.msi` and compare the result with the
+   `Get-FileHash .\Mumopolis-0.1.70-x64.msi` and compare the result with the
    `.sha256` file.
 2. Run the installer. It is not signed yet, so Windows says it protected your
    PC. Choose **More info**, then **Run anyway**. Leave SmartScreen and your
-   antivirus on.
+   antivirus on. When the installer asks, choose **Proceed**.
 3. Start **Mumopolis** from the Start menu and go through the sound setup.
 
 The official Mumble client can stay installed. The two share nothing.
