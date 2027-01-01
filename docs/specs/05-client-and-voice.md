@@ -55,3 +55,6 @@ Test each against the upstream client before release:
   keeps the app running, and the menu brings it back.
 - **UI-3** Settings and things rarely used are in menus, leaving the window for
   chatting and voice. The limit for waiting messages is under advanced settings.
+- **UI-4** Chat settings offer a text size for permanent chat: messages and the
+  box they are typed in. The emoji picker shows emoji a quarter larger than the
+  rest of the app's text.

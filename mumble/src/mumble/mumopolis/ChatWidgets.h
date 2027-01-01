@@ -80,6 +80,10 @@ private:
 	QMovie *m_movie = nullptr;
 };
 
+/// The size of the text in permanent chats, in points; 0 for the system's.
+int chatTextSize();
+void setChatTextSize(int points);
+
 /// Text with its links made clickable. A link written [title](address) shows
 /// both, so that where it goes is seen before it is clicked (CHT-18).
 QString richText(const QString &text);

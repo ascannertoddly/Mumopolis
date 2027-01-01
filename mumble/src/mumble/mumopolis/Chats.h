@@ -67,6 +67,7 @@ private:
 	void removeMessage(qint64 row);
 	MessageWidget *widgetFor(const QJsonObject &message);
 	void rebuild();
+	void applyTextSize();
 	void send();
 	void attach();
 	/// Ask to send pictures that were pasted or dropped.
@@ -103,6 +104,7 @@ private:
 	QWidget *m_answering;
 	QLabel *m_answeringText;
 	Input *m_input;
+	QWidget *m_body = nullptr;
 	QListWidget *m_list;
 	QToolButton *m_emoji;
 	QToolButton *m_sticker;

@@ -94,6 +94,15 @@ void setAnimationsOn(bool on) {
 	QSettings().setValue(QLatin1String("mumopolis/animations"), on);
 }
 
+int chatTextSize() {
+	const int size = QSettings().value(QLatin1String("mumopolis/chatTextSize"), 0).toInt();
+	return size <= 0 ? 0 : qBound(8, size, 32);
+}
+
+void setChatTextSize(int points) {
+	QSettings().setValue(QLatin1String("mumopolis/chatTextSize"), points);
+}
+
 PictureLabel::PictureLabel(Pictures *pictures, const QJsonObject &picture, int largest, QWidget *parent)
 	: QLabel(parent), m_pictures(pictures), m_id(field(picture, "id")), m_animated(flag(picture, "animated")),
 	  m_largest(largest) {
@@ -256,6 +265,8 @@ namespace {
 	}
 
 	void quiet(QLabel *label) {
+		// For the chat's text size, which is set by style sheet.
+		label->setProperty("quiet", true);
 		QFont font = label->font();
 		font.setPointSizeF(font.pointSizeF() * 0.85);
 		label->setFont(font);
@@ -638,6 +649,11 @@ QString pickEmoji(QWidget *anchor) {
 	QDialog popup(anchor, Qt::Popup);
 	auto *grid = new QGridLayout(&popup);
 	grid->setSpacing(1);
+	// A quarter larger than the rest of the text. By style sheet, because the
+	// theme's own sheet sets the size of everything and setFont() loses to it.
+	popup.ensurePolished();
+	popup.setStyleSheet(
+		QString::fromLatin1("QToolButton { font-size: %1pt; }").arg(popup.fontInfo().pointSizeF() * 1.25));
 	QString chosen;
 	const QStringList all = QString::fromUtf8(EMOJI).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 	constexpr int columns = 14;
@@ -645,9 +661,6 @@ QString pickEmoji(QWidget *anchor) {
 		auto *button = new QToolButton;
 		button->setText(all[i]);
 		button->setAutoRaise(true);
-		QFont font = button->font();
-		font.setPointSize(14);
-		button->setFont(font);
 		QObject::connect(button, &QToolButton::clicked, &popup, [&popup, &chosen, mark = all[i]]() {
 			chosen = mark;
 			popup.accept();

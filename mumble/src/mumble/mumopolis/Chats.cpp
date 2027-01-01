@@ -81,6 +81,7 @@ Chats::Chats(Controller *controller, MainWindow *window)
 	layout->addWidget(m_title);
 
 	auto *body   = new QWidget;
+	m_body       = body;
 	auto *column = new QVBoxLayout(body);
 	m_older->hide();
 	column->addWidget(m_older);
@@ -200,6 +201,7 @@ Chats::Chats(Controller *controller, MainWindow *window)
 	m_announce.setInterval(1500);
 	connect(&m_announce, &QTimer::timeout, this, &Chats::notify);
 	connect(qApp, &QApplication::focusChanged, this, [this]() { markRead(); });
+	applyTextSize();
 	clear();
 }
 
@@ -919,14 +921,38 @@ void Chats::removeAvatar() {
 	command("avatar", { { QLatin1String("this_group"), m_avatarThisGroup } });
 }
 
+void Chats::applyTextSize() {
+	// By style sheet: the theme's own sheet sets the size of everything, and
+	// setFont() loses to it. Nothing is set for "Default".
+	QString messages;
+	QString typed;
+	if (const int size = chatTextSize(); size > 0) {
+		messages = QString::fromLatin1("QLabel, QPushButton { font-size: %1pt; }"
+									   "QLabel[quiet=\"true\"] { font-size: %2pt; }")
+					   .arg(size)
+					   .arg(size * 0.85);
+		typed = QString::fromLatin1("font-size: %1pt;").arg(size);
+	}
+	m_body->setStyleSheet(messages);
+	m_input->setStyleSheet(typed);
+	// Room for three lines.
+	m_input->ensurePolished();
+	m_input->setFixedHeight(m_input->fontMetrics().lineSpacing() * 3 + 12);
+}
+
 void Chats::settings() {
 	if (m_group.isEmpty()) {
 		QMessageBox::information(window(), tr("Chat settings"), tr("Join or create a group first."));
 		return;
 	}
+	const int textSize                  = chatTextSize();
 	const QList< QJsonObject > commands = chatSettings(window(), m_settings, m_members, m_me);
 	for (const QJsonObject &change : commands) {
 		m_controller->send(change);
+	}
+	if (chatTextSize() != textSize) {
+		applyTextSize();
+		rebuild();
 	}
 	// Whether pictures move may have changed.
 	for (PictureLabel *picture : findChildren< PictureLabel * >()) {

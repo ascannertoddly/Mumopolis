@@ -258,6 +258,13 @@ QList< QJsonObject > chatSettings(QWidget *parent, const QJsonObject &settings,
 	auto *animations = new QCheckBox(QObject::tr("Play animated stickers and pictures"));
 	animations->setChecked(animationsOn());
 	own->addRow(animations);
+	auto *textSize = new QComboBox;
+	textSize->addItem(QObject::tr("Default"), 0);
+	for (const int size : { 10, 11, 12, 13, 14, 16, 18, 20, 24 }) {
+		textSize->addItem(QObject::tr("%1 pt").arg(size), size);
+	}
+	textSize->setCurrentIndex(qMax(0, textSize->findData(chatTextSize())));
+	own->addRow(QObject::tr("Chat text size"), textSize);
 	tabs->addTab(mine, QObject::tr("Me"));
 
 	auto *theirs  = new QWidget;
@@ -324,6 +331,7 @@ QList< QJsonObject > chatSettings(QWidget *parent, const QJsonObject &settings,
 	store.setValue(QLatin1String("mumopolis/notify"), notify->isChecked());
 	store.setValue(QLatin1String("mumopolis/notifyText"), notifyText->isChecked());
 	setAnimationsOn(animations->isChecked());
+	setChatTextSize(textSize->currentData().toInt());
 
 	QList< QJsonObject > commands;
 	const auto command = [](const char *name) { return QJsonObject{ { QLatin1String("cmd"), QLatin1String(name) } }; };
