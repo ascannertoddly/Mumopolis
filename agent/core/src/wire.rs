@@ -33,19 +33,19 @@ pub const CHUNK: usize = 256 * 1024;
 /// queues up without limit.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Ask {
-    /// What do you have beyond this?
+    /// What do you have beyond this? `holding` names the envelopes I have,
+    /// my own and those kept for others (CHT-13).
     Pull {
         heads: Vec<Head>,
+        holding: Vec<[u8; 16]>,
     },
-    /// What I wrote that you do not have.
+    /// What I have that you do not, whoever wrote it (CHT-20).
     Push {
         messages: Vec<ChannelMessage>,
         envelopes: Vec<history::Envelope>,
     },
-    /// These envelopes reached me.
+    /// These envelopes reached their recipients.
     Ack(Vec<Receipt>),
-    /// I have these receipts for what I sent.
-    Seen(Vec<[u8; 16]>),
     BlobGet {
         id: Hash,
         offset: u32,
@@ -65,10 +65,16 @@ pub enum Answer {
     Batch {
         messages: Vec<ChannelMessage>,
         envelopes: Vec<history::Envelope>,
-        /// For what this member sent earlier.
+        /// Envelopes for other members, to keep until they are delivered.
+        copies: Vec<history::Envelope>,
+        /// For envelopes the member said it holds and has no need to any more.
         receipts: Vec<Receipt>,
-        /// What the host has from this member's device.
+        /// The newest of every stream the host has.
         heads: Vec<Head>,
+        /// The envelopes the host holds.
+        holding: Vec<[u8; 16]>,
+        /// Pictures the host should have and does not.
+        wanted: Vec<Hash>,
         more: bool,
     },
     Stored {

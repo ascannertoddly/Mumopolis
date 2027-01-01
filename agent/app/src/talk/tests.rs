@@ -18,9 +18,10 @@ struct Pc {
 
 struct Group {
     log: Log,
-    /// The first is the creator and host.
+    /// The first is the creator, and hosts unless the host moves.
     pcs: Vec<Pc>,
     now: u64,
+    host: usize,
 }
 
 const HOST: usize = 0;
@@ -44,6 +45,7 @@ impl Group {
             log,
             pcs,
             now: 1_000_000_000_000,
+            host: HOST,
         }
     }
 
@@ -52,7 +54,7 @@ impl Group {
             db: &self.pcs[n].db,
             log: &self.log,
             me: &self.pcs[n].me,
-            hosting: n == HOST,
+            hosting: n == self.host,
             now: self.now,
         }
     }
@@ -66,10 +68,10 @@ impl Group {
         self.now += 1;
         let talk = self.talk(n);
         talk.queue(conv, post, picture).unwrap();
-        if n == HOST || self.pcs[n].sync.ready() {
+        if n == self.host || self.pcs[n].sync.ready() {
             talk.flush().unwrap();
         }
-        if n == HOST {
+        if n == self.host {
             self.poke_all();
         }
     }
@@ -79,9 +81,20 @@ impl Group {
     }
 
     fn poke_all(&mut self) {
-        for pc in &mut self.pcs[1..] {
-            pc.sync.poke();
+        for (n, pc) in self.pcs.iter_mut().enumerate() {
+            if n != self.host {
+                pc.sync.poke();
+            }
         }
+    }
+
+    /// HST-7: another PC takes over, and everyone connects anew.
+    fn hand_to(&mut self, n: usize) {
+        self.host = n;
+        for pc in &mut self.pcs {
+            pc.sync = Sync::new();
+        }
+        self.talk(n).flush().unwrap();
     }
 
     /// The connection drops and comes back.
@@ -99,7 +112,7 @@ impl Group {
         };
         let (person, device) = (self.id(n), self.pcs[n].me.device_id());
         self.now += 1;
-        let (answer, _, news) = self.talk(HOST).serve(person, device, ask).unwrap();
+        let (answer, _, news) = self.talk(self.host).serve(person, device, ask).unwrap();
         if lose {
             sync = Sync::new();
         } else {
@@ -571,4 +584,169 @@ fn cht14_uploads_without_messages_are_limited() {
         matches!(answer, Answer::BlobStored { full: true, .. })
     });
     assert_eq!(full, Some(400));
+}
+
+fn sorted(mut texts: Vec<String>) -> Vec<String> {
+    texts.sort();
+    texts
+}
+
+#[test]
+fn cht20_channels_stay_the_same_however_the_host_moves() {
+    let mut g = Group::new(3);
+    g.settle(&[1]);
+    g.say(1, GENERAL_CONV, "a");
+    g.say(HOST, GENERAL_CONV, "b");
+    g.settle(&[1]);
+    // The first host goes. P1 hosts, and P2, who has never seen "a" or "b",
+    // gets both from it.
+    g.hand_to(1);
+    g.settle(&[2]);
+    assert_eq!(sorted(g.texts(2, GENERAL_CONV)), ["a", "b"]);
+    g.say(1, GENERAL_CONV, "c");
+    g.say(2, GENERAL_CONV, "d");
+    g.settle(&[2]);
+    // P2 hosts; P0 comes back and gets what it missed.
+    g.hand_to(2);
+    g.settle(&[0]);
+    assert_eq!(sorted(g.texts(0, GENERAL_CONV)), ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn cht20_a_host_that_was_away_is_brought_up_to_date() {
+    let mut g = Group::new(3);
+    g.settle(&[1, 2]);
+    g.say(1, GENERAL_CONV, "while P2 sleeps");
+    g.say(HOST, GENERAL_CONV, "me too");
+    g.settle(&[1]);
+    // The one who missed everything becomes host: the others give it all,
+    // their own and each other's.
+    g.hand_to(2);
+    g.settle(&[1]);
+    assert_eq!(
+        sorted(g.texts(2, GENERAL_CONV)),
+        ["me too", "while P2 sleeps"]
+    );
+    g.settle(&[0]);
+    assert_eq!(
+        sorted(g.texts(0, GENERAL_CONV)),
+        ["me too", "while P2 sleeps"]
+    );
+}
+
+#[test]
+fn cht13_any_member_who_was_online_can_deliver() {
+    let mut g = Group::new(4);
+    let to_two = Conv::Direct(g.id(2));
+    let from_one = Conv::Direct(g.id(1));
+    g.talk(1).open_direct(g.id(2)).unwrap();
+    g.settle(&[1]);
+    let plain = png();
+    let (post, data) = picture_post(&plain);
+    g.say(1, to_two, "carry this");
+    g.post(1, to_two, post, Some(data));
+    g.settle(&[1]);
+    // P3 was only passing by: it takes copies it cannot open.
+    g.settle(&[3]);
+    assert!(g.talk(3).held_bytes().unwrap() > 0);
+    assert!(g
+        .talk(3)
+        .conversations()
+        .unwrap()
+        .iter()
+        .all(|c| c.kind != "direct"));
+    // The host and the sender are gone; P3 hosts and P2 turns up.
+    g.hand_to(3);
+    g.settle(&[2]);
+    assert_eq!(g.texts(2, from_one), ["carry this", "look"]);
+    let (messages, _) = g.talk(2).messages(from_one, None, 10).unwrap();
+    assert!(messages[1].picture.as_ref().unwrap().available);
+    assert_eq!(g.talk(3).held_bytes().unwrap(), 0);
+    // The sender hears of it, and the first host drops its copy.
+    g.settle(&[1]);
+    assert_eq!(g.state_of(1, to_two), ["delivered", "delivered"]);
+    g.settle(&[0]);
+    assert_eq!(g.talk(0).held_bytes().unwrap(), 0);
+}
+
+#[test]
+fn cht13_a_delivered_message_is_dropped_by_those_who_were_away() {
+    let mut g = Group::new(4);
+    g.talk(1).open_direct(g.id(2)).unwrap();
+    g.settle(&[1]);
+    g.say(1, Conv::Direct(g.id(2)), "once");
+    g.settle(&[1]);
+    g.settle(&[3]);
+    g.settle(&[2]);
+    // P3 still has its copy, and becomes host of a PC that never saw the
+    // receipt: nothing is delivered twice.
+    assert!(g.talk(3).held_bytes().unwrap() > 0);
+    g.hand_to(3);
+    g.settle(&[2]);
+    assert_eq!(g.texts(2, Conv::Direct(g.id(1))), ["once"]);
+    assert_eq!(g.talk(3).held_bytes().unwrap(), 0);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    /// CHT-20 and CHT-15: however the host moves and whoever comes and goes,
+    /// everyone ends with every message exactly once.
+    #[test]
+    fn cht20_everyone_converges_whoever_hosts(
+        script in proptest::collection::vec((0..3usize, 0..7u8), 1..60),
+    ) {
+        let mut g = Group::new(3);
+        for n in 1..3 {
+            g.settle(&[n]);
+        }
+        for n in 0..3 {
+            for other in 0..3 {
+                if n != other {
+                    g.talk(n).open_direct(g.id(other)).unwrap();
+                }
+            }
+        }
+        let mut general = Vec::new();
+        let mut direct = Vec::new();
+        for (step, (n, what)) in script.into_iter().enumerate() {
+            let other = (n + 1) % 3;
+            match what {
+                0 => {
+                    g.say(n, GENERAL_CONV, &format!("g{step}"));
+                    general.push(format!("g{step}"));
+                }
+                1 => {
+                    g.say(n, Conv::Direct(g.id(other)), &format!("d{step}"));
+                    direct.push((n, format!("d{step}")));
+                }
+                2 => g.hand_to(n),
+                3 if n != g.host => {
+                    g.step(n, true);
+                }
+                _ if n != g.host => {
+                    g.step(n, false);
+                }
+                _ => {}
+            }
+        }
+        g.hand_to(0);
+        for _ in 0..3 {
+            g.settle(&[1, 2]);
+        }
+        general.sort();
+        for n in 0..3 {
+            prop_assert_eq!(&sorted(g.texts(n, GENERAL_CONV)), &general, "general at P{}", n);
+            let from = (n + 2) % 3;
+            let to = (n + 1) % 3;
+            // What P{n} sent to the next, and what the one before sent to it.
+            let mut sent: Vec<String> =
+                direct.iter().filter(|d| d.0 == n).map(|d| d.1.clone()).collect();
+            sent.sort();
+            prop_assert_eq!(&sorted(g.texts(to, Conv::Direct(g.id(n)))), &sent, "to P{}", to);
+            prop_assert!(g
+                .state_of(n, Conv::Direct(g.id(to)))
+                .iter()
+                .all(|s| *s == "delivered" || s.is_empty()), "P{} from {}", n, from);
+        }
+    }
 }
