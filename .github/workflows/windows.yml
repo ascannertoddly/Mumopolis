@@ -1,6 +1,8 @@
 # CI-3: Windows build. Runs by hand, on merge to main, or for a pull request
 # labelled build-windows. Run by hand with "publish" ticked, it also posts a
-# test pre-release once the build and its checks have passed.
+# test pre-release once the build and its checks have passed. Run by hand with
+# "publish_run", it posts the installer an earlier run made and people tested,
+# without building it again.
 name: Windows build
 
 on:
@@ -10,6 +12,10 @@ on:
         description: Publish a test pre-release when every check passes (main only)
         type: boolean
         default: false
+      publish_run:
+        description: ID of an earlier run whose tested installer to publish, without building (main only)
+        type: string
+        default: ""
   push:
     branches: [main]
     paths:
@@ -29,8 +35,8 @@ permissions:
 
 concurrency:
   # A release run is never cancelled, nor cancelled by a build (CI-4).
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.publish && 'release' || 'build' }}
-  cancel-in-progress: ${{ !inputs.publish }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (inputs.publish || inputs.publish_run) && 'release' || 'build' }}
+  cancel-in-progress: ${{ !inputs.publish && !inputs.publish_run }}
 
 env:
   # SQLCipher's OpenSSL is built from source and needs a full Perl; the one
@@ -40,7 +46,9 @@ env:
 
 jobs:
   windows:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-windows')
+    if: >-
+      !inputs.publish_run &&
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-windows'))
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -205,7 +213,8 @@ jobs:
         with:
           name: mumopolis-installer
           path: build/installer/Mumopolis-*
-          retention-days: 14
+          # Long enough to test it and then publish that same file.
+          retention-days: 60
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -254,6 +263,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: 0.1.${{ github.run_number }}
+        run: |
+          ( cd packages && sha256sum -c ./*.sha256 )
+          { cat installer/windows-release-notes.md
+            printf '\nSHA-256:\n\n```\n'; tr -d '\r' < "packages/Mumopolis-$VERSION-x64.msi.sha256"; printf '```\n'
+          } > notes.md
+          gh release create "windows-v$VERSION" --prerelease --target "$GITHUB_SHA" \
+            --title "Windows test build $VERSION" --notes-file notes.md \
+            packages/*.msi packages/*.msi.sha256
+
+  # The file people tested is the file that is published.
+  release-tested:
+    if: inputs.publish_run && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Only if what is in main is what that run built.
+      - name: Check the run
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.publish_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "not a run ID"; exit 1; }
+          read -r number sha path repo < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" \
+            --jq '"\(.run_number) \(.head_sha) \(.path) \(.head_repository.full_name)"')
+          [[ "$path" == .github/workflows/windows.yml* ]] || { echo "not a Windows build"; exit 1; }
+          [[ "$repo" == "$GITHUB_REPOSITORY" ]] || { echo "built from another repository"; exit 1; }
+          git fetch -q origin "$sha"
+          git diff --quiet "$sha" "$GITHUB_SHA" -- mumble agent installer ':!installer/linux' \
+            || { echo "main has changed since that build"; exit 1; }
+          echo "version=0.1.$number" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mumopolis-installer
+          path: packages
+          run-id: ${{ inputs.publish_run }}
+          github-token: ${{ github.token }}
+
+      # INS-5: the release page shows the SHA-256.
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.run.outputs.version }}
         run: |
           ( cd packages && sha256sum -c ./*.sha256 )
           { cat installer/windows-release-notes.md
