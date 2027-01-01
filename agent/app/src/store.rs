@@ -10,8 +10,11 @@ use anyhow::{ensure, Context};
 use mumo_core::crypto;
 use mumo_core::identity::Identity;
 use mumo_core::membership::{GroupId, SignedOp};
+use mumo_core::wire::Successor;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
+
+use crate::stats::Stats;
 
 /// Encrypts data so that only this user on this PC can read it. Windows uses
 /// DPAPI (ID-2); elsewhere file permissions are the protection.
@@ -60,6 +63,20 @@ pub struct IssuedInvite {
     pub expires: u64,
     /// The device that first used it. Nobody else may after that.
     pub used_by: Option<[u8; 32]>,
+}
+
+/// What is kept about who hosts a group, beside the group file, so that older
+/// group files still open.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Handoff {
+    /// The newest term seen (HST-6).
+    pub term: u64,
+    /// This PC was the last to host, as far as it knows.
+    pub hosted: bool,
+    /// HST-18: who hosts next.
+    pub next: Vec<Successor>,
+    /// HST-19: when hosting was last moved for trouble, in Unix seconds.
+    pub moved: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -220,6 +237,41 @@ impl Store {
             .filter_map(|e| hex::decode(e.file_name().to_str()?).ok()?.try_into().ok())
             .filter_map(|id| self.group(&id).ok())
             .collect()
+    }
+
+    pub fn handoff(&self, id: &GroupId) -> Handoff {
+        self.read(&self.group_dir(id).join("handoff.dat"))
+            .ok()
+            .and_then(|bytes| crypto::decode(&bytes, 64 * 1024).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_handoff(&self, id: &GroupId, handoff: &Handoff) -> anyhow::Result<()> {
+        self.write(
+            &self.group_dir(id).join("handoff.dat"),
+            &crypto::encode(handoff),
+        )
+    }
+
+    /// HST-11: the copy of the voice rooms that another host sent, for when
+    /// this PC hosts.
+    pub fn set_rooms(&self, id: &GroupId, rooms: &[u8]) -> anyhow::Result<()> {
+        let dir = self.group_dir(id);
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("rooms.received"), rooms)?;
+        Ok(())
+    }
+
+    /// What this PC knows of its own connection (HST-2).
+    pub fn stats(&self) -> Stats {
+        self.read(&self.dir.join("stats.dat"))
+            .ok()
+            .and_then(|bytes| crypto::decode(&bytes, 64 * 1024).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_stats(&self, stats: &Stats) -> anyhow::Result<()> {
+        self.write(&self.dir.join("stats.dat"), &crypto::encode(stats))
     }
 
     /// Whether the person wants a tunnel while hosting this group. These two

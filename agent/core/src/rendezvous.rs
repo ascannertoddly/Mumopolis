@@ -27,6 +27,9 @@ pub struct Record {
     pub tunnel: Option<String>,
     /// Unix seconds, by the writer's clock.
     pub time: u64,
+    /// A host's term and how many members it has (HST-6); zero otherwise.
+    pub term: u64,
+    pub connected: u32,
 }
 
 /// One place on the lookup network. Whoever knows the secret it comes from can
@@ -54,6 +57,12 @@ impl Slot {
     /// Where a member who cannot get through says where they are.
     pub fn members(group_key: &Key) -> Self {
         Self::derive("members", group_key)
+    }
+
+    /// Where the host says how to reach it to someone who has only an invite
+    /// (INV-3).
+    pub fn invite_host(secret: &[u8; 16]) -> Self {
+        Self::derive("invite host", secret)
     }
 
     /// The same for someone who has only an invite.
@@ -113,6 +122,8 @@ mod tests {
             addresses: vec!["203.0.113.9:4000".parse().unwrap()],
             tunnel: Some("a-b-c.trycloudflare.com".to_owned()),
             time,
+            term: 3,
+            connected: 2,
         }
     }
 

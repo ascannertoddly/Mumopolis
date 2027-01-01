@@ -15,6 +15,23 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+/// HST-3: whether the PC runs on its battery just now.
+pub fn on_battery() -> bool {
+    let mut status = SYSTEM_POWER_STATUS {
+        ACLineStatus: 255,
+        BatteryFlag: 255,
+        BatteryLifePercent: 255,
+        SystemStatusFlag: 0,
+        BatteryLifeTime: 0,
+        BatteryFullLifeTime: 0,
+    };
+    // SAFETY: `status` is ours and large enough.
+    let ok = unsafe { GetSystemPowerStatus(&mut status) };
+    // 0 is "not on mains"; unknown is not counted against anyone.
+    ok != 0 && status.ACLineStatus == 0
+}
 
 fn blob(data: &[u8]) -> io::Result<CRYPT_INTEGER_BLOB> {
     Ok(CRYPT_INTEGER_BLOB {

@@ -10,10 +10,11 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, ensure};
-use mumo_core::identity::{DeviceCert, DeviceId, Identity, PersonId};
+use mumo_core::identity::{DeviceCert, DeviceId, Identity};
 use mumo_core::invite::{self, Invite, MAX_ADDRESSES};
+use mumo_core::membership::SignedOp;
 use mumo_core::rendezvous::{self, Record, Slot};
-use mumo_core::wire::{self, JoinRequest, ToHost, ToMember};
+use mumo_core::wire::{self, JoinRequest, Standing, Successor, ToHost, ToMember};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use tokio::net::lookup_host;
 use tokio::sync::watch;
@@ -51,6 +52,9 @@ const KNOCKING: Duration = Duration::from_secs(12);
 /// How long saying it may take.
 const SAYING: Duration = Duration::from_secs(14);
 const TRY_EVERY: Duration = Duration::from_secs(4);
+/// While a host is being looked for, rounds follow each other closely for this
+/// many of them, so that a new host is found at once (HST-10).
+const EAGER_ROUNDS: u32 = 20;
 
 fn now() -> u64 {
     SystemTime::now()
@@ -66,16 +70,16 @@ pub struct Advert {
     pub record: Record,
 }
 
-/// Host: leave our record, again whenever it changes and every so often.
+/// Host: leave our records, again whenever they change and every so often.
 pub async fn publish(
     lookup: Lookup,
     identity: Arc<Identity>,
-    mut advert: watch::Receiver<Option<Advert>>,
+    mut adverts: watch::Receiver<Vec<Advert>>,
 ) {
     loop {
         let mut wait = REPUBLISH;
-        let current = advert.borrow_and_update().clone();
-        if let Some(Advert { slot, mut record }) = current {
+        let current = adverts.borrow_and_update().clone();
+        for Advert { slot, mut record } in current {
             record.time = now();
             if let Ok(sealed) = slot.seal(&record, &identity) {
                 if !lookup.put(&slot, &sealed).await {
@@ -84,7 +88,7 @@ pub async fn publish(
             }
         }
         tokio::select! {
-            changed = advert.changed() => if changed.is_err() { return },
+            changed = adverts.changed() => if changed.is_err() { return },
             () = sleep(wait) => {}
         }
     }
@@ -208,7 +212,12 @@ pub async fn keep_open(socket: Arc<UdpSocket>, servers: Vec<String>) {
 /// Who a member expects to find, and what to tell them.
 #[derive(Clone)]
 pub struct Target {
-    pub host: PersonId,
+    /// The members' devices, any of which may host (SEC-13). `None` while we
+    /// have only an invite: the host then proves it knows it (INV-3).
+    pub hosts: Option<Vec<DeviceId>>,
+    /// Our copy of the group's history, so that a host that has missed some
+    /// of it learns it (CHT-20).
+    pub known: Vec<SignedOp>,
     pub addresses: Vec<SocketAddr>,
     pub tunnel: Option<String>,
     pub me: DeviceCert,
@@ -223,45 +232,64 @@ pub struct Means {
     pub identity: Arc<Identity>,
     /// Where we say we are calling from.
     pub knock: Option<Slot>,
-    /// Where the host says where it is, and the devices we believe there.
-    pub host_record: Option<(Slot, Vec<DeviceId>)>,
+    /// Where the host says where it is, and the devices we believe there, or
+    /// anyone while we have only an invite.
+    pub host_record: Option<(Slot, Option<Vec<DeviceId>>)>,
 }
 
 struct Link {
     connection: Connection,
     send: SendStream,
     recv: RecvStream,
+    host: DeviceId,
+    standing: Standing,
+    tunnel: Option<String>,
     /// Keeps a tunnel's local end working.
     bridge: Option<JoinSet<()>>,
 }
 
 /// Try one address: is the host we expect there? Nothing about us is sent yet
 /// but our key, as part of the handshake.
-async fn attempt(endpoint: Endpoint, address: SocketAddr, host: PersonId) -> anyhow::Result<Link> {
+async fn attempt(
+    endpoint: Endpoint,
+    address: SocketAddr,
+    hosts: Option<Arc<Vec<DeviceId>>>,
+) -> anyhow::Result<Link> {
     let address = net::dial_address(&endpoint, address);
     let connection = endpoint.connect(address, "mumopolis")?.await?;
     let (send, mut recv) = connection.accept_bi().await?;
-    let ToMember::Hello { device } = read_frame(&mut recv, wire::MAX_STRANGER_FRAME).await? else {
+    let ToMember::Hello { device, standing } =
+        read_frame(&mut recv, wire::MAX_STRANGER_FRAME).await?
+    else {
         bail!("no greeting");
     };
     device.verify()?;
     ensure!(
-        device.person == host && device.device == net::peer_device(&connection)?,
+        hosts.is_none_or(|h| h.contains(&device.device))
+            && device.device == net::peer_device(&connection)?,
         NOT_THE_HOST
     );
     Ok(Link {
         connection,
         send,
         recv,
+        host: device.device,
+        standing,
+        tunnel: None,
         bridge: None,
     })
 }
 
 /// The same through a tunnel.
-async fn attempt_tunnel(endpoint: Endpoint, name: String, host: PersonId) -> anyhow::Result<Link> {
+async fn attempt_tunnel(
+    endpoint: Endpoint,
+    name: String,
+    hosts: Option<Arc<Vec<DeviceId>>>,
+) -> anyhow::Result<Link> {
     let (local, bridge) = tunnel::bridge(&name).await?;
-    let mut link = timeout(HANDSHAKE_TIME, attempt(endpoint, local, host)).await??;
+    let mut link = timeout(HANDSHAKE_TIME, attempt(endpoint, local, hosts)).await??;
     link.bridge = Some(bridge);
+    link.tunnel = Some(name);
     Ok(link)
 }
 
@@ -276,11 +304,16 @@ async fn introduce(link: &mut Link, target: &Target) -> anyhow::Result<()> {
         }),
         None => None,
     };
+    let member = join.is_none();
     let hello = ToHost::Hello {
         device: target.me.clone(),
         join,
     };
     link.send.write_all(&wire::frame(&hello)).await?;
+    if member {
+        let known = ToHost::Known(target.known.clone());
+        link.send.write_all(&wire::frame(&known)).await?;
+    }
     Ok(())
 }
 
@@ -330,13 +363,13 @@ async fn say_where(lookup: Lookup, slot: Slot, identity: Arc<Identity>, record: 
 
 async fn host_record(
     lookup: Option<Lookup>,
-    place: Option<(Slot, Vec<DeviceId>)>,
+    place: Option<(Slot, Option<Vec<DeviceId>>)>,
 ) -> Option<Record> {
     let (lookup, (slot, hosts)) = (lookup?, place?);
     let data = lookup.get(&slot).await?;
     let (writer, record) = slot.open(&data, now()).ok()?;
-    // SEC-13: only the host may say where the host is.
-    hosts.contains(&writer).then_some(record)
+    // SEC-13: only a member may say where the host is.
+    hosts.is_none_or(|h| h.contains(&writer)).then_some(record)
 }
 
 /// Try every known way and keep the first that works. Says so after each round
@@ -354,6 +387,7 @@ pub async fn dial(
 ) {
     sleep(delay).await;
     let mut wait = Duration::from_secs(2);
+    let hosts = target.hosts.clone().map(Arc::new);
     for round in 1.. {
         // CON-16.
         new_port(&endpoint, &[]).await;
@@ -363,7 +397,6 @@ pub async fn dial(
         let mut knocked = false;
         let mut end = start + if patient { DIRECT } else { HANDSHAKE_TIME };
         let mut next_try = start;
-        let mut tried = false;
         let mut tunnel_at = Some(start + Duration::from_secs(3));
         let mut direct = JoinSet::new();
         let mut through_tunnel = JoinSet::new();
@@ -374,7 +407,7 @@ pub async fn dial(
         tokio::pin!(found);
         let mut looking = patient && means.host_record.is_some();
         loop {
-            let try_direct = next_try < end && (patient || !tried);
+            let try_direct = next_try < end;
             let try_tunnel = tunnel_at.is_some() && target.tunnel.is_some();
             let idle = direct.is_empty()
                 && saying.is_empty()
@@ -401,6 +434,8 @@ pub async fn dial(
                         addresses,
                         tunnel: None,
                         time: now(),
+                        term: 0,
+                        connected: 0,
                     };
                     saying.spawn(say_where(lookup, slot, means.identity.clone(), record));
                 }
@@ -415,17 +450,16 @@ pub async fn dial(
                     end = next_try + KNOCKING;
                 }
                 () = sleep_until(next_try), if try_direct => {
-                    tried = true;
                     next_try += TRY_EVERY;
                     for address in &target.addresses {
-                        let attempt = attempt(endpoint.clone(), *address, target.host);
+                        let attempt = attempt(endpoint.clone(), *address, hosts.clone());
                         direct.spawn(async move { timeout(HANDSHAKE_TIME, attempt).await? });
                     }
                 }
                 () = sleep_until(tunnel_at.unwrap_or(end)), if try_tunnel => {
                     tunnel_at = None;
                     if let Some(name) = target.tunnel.clone() {
-                        through_tunnel.spawn(attempt_tunnel(endpoint.clone(), name, target.host));
+                        through_tunnel.spawn(attempt_tunnel(endpoint.clone(), name, hosts.clone()));
                     }
                 }
                 record = &mut found, if looking => {
@@ -491,8 +525,81 @@ pub async fn dial(
             })
             .await;
         sleep(wait).await;
-        wait = (wait * 2).min(Duration::from_secs(30));
+        let most = if round < EAGER_ROUNDS { 3 } else { 30 };
+        wait = (wait * 2).min(Duration::from_secs(most));
     }
+}
+
+/// Another host of the group, found by a PC that hosts it too (HST-8).
+pub struct Other {
+    pub device: DeviceId,
+    pub standing: Standing,
+    pub at: Successor,
+    connection: Connection,
+    send: SendStream,
+    _bridge: Option<JoinSet<()>>,
+}
+
+impl Other {
+    /// Tell it that we have the better claim, and let it read that.
+    pub async fn claim(mut self, me: DeviceCert, standing: Standing, at: Successor) {
+        let claim = ToHost::Claim {
+            device: me,
+            standing,
+            at,
+        };
+        if self.send.write_all(&wire::frame(&claim)).await.is_ok() {
+            let _ = self.send.finish();
+            // It closes once it has read it.
+            let _ = timeout(Duration::from_secs(2), self.connection.closed()).await;
+        }
+    }
+}
+
+/// Look for another host at the places a member might host from. `hosts` are
+/// the other members' devices.
+pub async fn probe(
+    endpoint: Endpoint,
+    places: Vec<Successor>,
+    hosts: Vec<DeviceId>,
+) -> Option<Other> {
+    let hosts = Some(Arc::new(hosts));
+    let mut attempts = JoinSet::new();
+    let mut seen = Vec::new();
+    for place in places {
+        for address in &place.addresses {
+            if !seen.contains(address) && seen.len() < MAX_ADDRESSES * 4 {
+                seen.push(*address);
+                let found = attempt(endpoint.clone(), *address, hosts.clone());
+                attempts.spawn(async move { timeout(HANDSHAKE_TIME, found).await? });
+            }
+        }
+        if let Some(name) = place.tunnel.clone() {
+            attempts.spawn(attempt_tunnel(endpoint.clone(), name, hosts.clone()));
+        }
+    }
+    while let Some(result) = attempts.join_next().await {
+        if let Ok(Ok(link)) = result {
+            let address = link.connection.remote_address();
+            return Some(Other {
+                device: link.host,
+                standing: link.standing,
+                at: Successor {
+                    device: link.host,
+                    addresses: if link.bridge.is_none() {
+                        vec![address]
+                    } else {
+                        Vec::new()
+                    },
+                    tunnel: link.tunnel,
+                },
+                connection: link.connection,
+                send: link.send,
+                _bridge: link.bridge,
+            });
+        }
+    }
+    None
 }
 
 /// Introduce ourselves on the connection that won, and hand it over.
@@ -504,6 +611,7 @@ async fn welcome_in(mut link: Link, target: &Target, inbox: &Inbox) -> anyhow::R
             send: link.send,
             recv: link.recv,
             bridge: link.bridge,
+            host: link.host,
         })
         .await;
     Ok(())

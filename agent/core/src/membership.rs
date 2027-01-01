@@ -318,6 +318,7 @@ impl State {
     }
 }
 
+#[derive(Clone)]
 struct Node {
     signed: SignedOp,
     body: OpBody,
@@ -326,6 +327,7 @@ struct Node {
     ancestors: BTreeSet<OpId>,
 }
 
+#[derive(Clone)]
 pub struct Log {
     group: GroupId,
     nodes: BTreeMap<OpId, Node>,
@@ -915,6 +917,39 @@ impl Log {
                 earlier,
             },
         )
+    }
+
+    /// CHT-20: add what a member knows of the group's history and we may not,
+    /// whoever signed it. Each must have been allowed when it was made, or
+    /// nothing is added. Returns how many were new.
+    pub fn absorb(&mut self, ops: impl IntoIterator<Item = SignedOp>) -> Result<usize> {
+        let fresh: Vec<SignedOp> = ops
+            .into_iter()
+            .filter(|op| !self.nodes.contains_key(&op.id()))
+            .collect();
+        let ids: BTreeSet<OpId> = fresh.iter().map(SignedOp::id).collect();
+        let added = self.merge(fresh)?;
+        let order = self.ordered();
+        let mut valid = BTreeSet::new();
+        for id in &order {
+            let past = &self.nodes[id].ancestors;
+            let before = order
+                .iter()
+                .filter(|o| past.contains(*o) && valid.contains(*o));
+            let state = self.apply(before.copied());
+            if self.allowed(state.as_ref(), id) {
+                valid.insert(*id);
+            } else if ids.contains(id) {
+                for id in &ids {
+                    self.nodes.remove(id);
+                }
+                self.forget();
+                return Err(Error::NotAllowed(
+                    "that history has a change nobody may make",
+                ));
+            }
+        }
+        Ok(added)
     }
 
     /// Add operations that a member sent, if each is one they may take now.

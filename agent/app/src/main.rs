@@ -38,6 +38,10 @@ struct Args {
     /// An entry node of the lookup network, instead of the public ones.
     #[arg(long)]
     dht_entry: Vec<String>,
+    /// The speed test service used to measure the connection (HST-1); empty
+    /// for none.
+    #[arg(long, default_value = "https://speed.cloudflare.com")]
+    speed_test: String,
     /// Do not use the lookup network.
     #[arg(long)]
     no_lookup: bool,
@@ -87,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         lookup: (!args.no_lookup).then_some(args.dht_entry),
         cloudflared: args.cloudflared,
         tunnel_loopback: args.tunnel_loopback,
+        speed_test: (!args.speed_test.is_empty()).then_some(args.speed_test),
     };
     let (events, mut outgoing) = mpsc::unbounded_channel();
     let (commands, incoming) = mpsc::channel(16);

@@ -20,7 +20,8 @@ const MAX_LINK: usize = 1024;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invite {
     pub group: GroupId,
-    pub inviter: PersonId,
+    /// Who made the group: a host must show a group of theirs (INV-3).
+    pub creator: PersonId,
     /// Single use (SEC-3). Never logged: there is no `Debug`.
     pub secret: [u8; 16],
     /// Unix seconds.
@@ -47,10 +48,10 @@ pub fn valid_tunnel(host: &str) -> bool {
 }
 
 impl Invite {
-    pub fn new(group: GroupId, inviter: PersonId, now: u64, addresses: Vec<SocketAddr>) -> Self {
+    pub fn new(group: GroupId, creator: PersonId, now: u64, addresses: Vec<SocketAddr>) -> Self {
         Self {
             group,
-            inviter,
+            creator,
             secret: crypto::random(),
             expires: now.saturating_add(LIFETIME_SECS),
             addresses: addresses.into_iter().take(MAX_ADDRESSES).collect(),
@@ -99,9 +100,20 @@ pub fn proof(secret: &[u8; 16], binding: &[u8; 32]) -> Hash {
     *blake3::keyed_hash(&key, binding).as_bytes()
 }
 
+/// INV-3: the host's side of the same, so that a newcomer knows it was told
+/// about the invite.
+pub fn host_proof(secret: &[u8; 16], binding: &[u8; 32]) -> Hash {
+    let key = crypto::hash("mumopolis v1 invite host proof", secret);
+    *blake3::keyed_hash(&key, binding).as_bytes()
+}
+
 /// Compares in constant time.
 pub fn check_proof(secret: &[u8; 16], binding: &[u8; 32], given: &Hash) -> bool {
     blake3::Hash::from(proof(secret, binding)) == blake3::Hash::from(*given)
+}
+
+pub fn check_host_proof(secret: &[u8; 16], binding: &[u8; 32], given: &Hash) -> bool {
+    blake3::Hash::from(host_proof(secret, binding)) == blake3::Hash::from(*given)
 }
 
 /// Six digits that the newcomer reads to the admin, so that the admin knows

@@ -44,6 +44,7 @@ fn start_with(dir: PathBuf, server: &Path, change: impl FnOnce(&mut Options)) ->
         lookup: None,
         cloudflared: None,
         tunnel_loopback: false,
+        speed_test: None,
     };
     change(&mut options);
     let (events, received) = mpsc::unbounded_channel();

@@ -14,6 +14,8 @@ mod published;
 mod reach;
 mod roster;
 mod server;
+mod speed;
+mod stats;
 pub mod store;
 mod stun;
 pub mod talk;
