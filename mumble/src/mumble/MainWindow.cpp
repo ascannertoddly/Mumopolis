@@ -686,6 +686,12 @@ bool MainWindow::nativeEvent(const QByteArray &, void *message, qintptr *) {
 #endif
 
 void MainWindow::closeEvent(QCloseEvent *e) {
+	// MUMOPOLIS: VOI-4, our own question, asked once.
+	if (!forceQuit && Mumopolis::enabled() && Global::get().s.quitBehavior == QuitBehavior::ALWAYS_ASK
+		&& !Mumopolis::askAboutTray(this)) {
+		e->ignore();
+		return;
+	}
 	ServerHandlerPtr sh               = Global::get().sh;
 	QuitBehavior quitBehavior         = Global::get().s.quitBehavior;
 	const bool alwaysAsk              = quitBehavior == QuitBehavior::ALWAYS_ASK;

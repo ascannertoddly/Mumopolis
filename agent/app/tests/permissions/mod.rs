@@ -474,3 +474,65 @@ async fn voi11_bans_and_removals_shut_out_one_person_only() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hst11_the_voice_rooms_go_with_the_host() {
+    let Some(server) = std::env::var_os("MUMBLE_SERVER").map(PathBuf::from) else {
+        eprintln!("skipped: MUMBLE_SERVER is not set");
+        return;
+    };
+    let root = root_of("rooms");
+    let mut ann = start(root.join("ann"), &server);
+    let (_, ann_voice) = create_group(&mut ann).await;
+    let link = ann.invite().await;
+    let mut bob = start(root.join("bob"), &server);
+    let_in(&mut ann, &mut bob, link).await;
+
+    let (ann_card, bob_card) = (Card::new(), Card::new());
+    let mut owner = Client::login(&ann_voice, "Ann", &ann_card).await;
+    assert!(owner.create("Lounge", false).await);
+    drop(owner);
+
+    // Ann's PC stops, and Bob's takes over with the same rooms and rules.
+    ann.stop().await;
+    bob.until("to host", |e| match e {
+        Event::Group { hosting: true, .. } => Some(()),
+        _ => None,
+    })
+    .await;
+    let bob_voice = bob.voice().await;
+    let mut friend = Client::login(&bob_voice, "Bob", &bob_card).await;
+    assert!(
+        friend.channels.iter().any(|c| c == "Lounge"),
+        "{:?}",
+        friend.channels
+    );
+    assert!(!friend.create("Bobs corner", false).await);
+    // The creator is still the creator there (VOI-9, VOI-10).
+    let mut ann = start(root.join("ann"), &server);
+    ann.send(Command::Open {
+        group: ann_group(&root),
+    })
+    .await;
+    let ann_voice = ann.voice().await;
+    let mut owner = Client::login(&ann_voice, "Ann", &ann_card).await;
+    assert!(owner.create("Attic", false).await);
+
+    drop((owner, friend));
+    for node in [ann, bob] {
+        node.stop().await;
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The one group Ann has.
+fn ann_group(root: &std::path::Path) -> String {
+    std::fs::read_dir(root.join("ann").join("groups"))
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap()
+}

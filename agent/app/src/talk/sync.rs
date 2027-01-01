@@ -14,8 +14,12 @@ use super::{stamp, Changes, Delivery, Talk, MAX_FRESH};
 /// The most one answer or push carries, apart from a single larger item.
 const BATCH: usize = 1024 * 1024;
 const BATCH_ITEMS: usize = 100;
-/// Receipts, and IDs, sent at once.
+/// Receipts sent at once.
 const IDS: usize = 200;
+/// Envelope IDs, and pictures asked for, named in one question or answer.
+const NAMED: usize = 5000;
+/// How long a receipt is kept, to tell whoever still holds the envelope.
+const RECEIPT_MS: u64 = 400 * 24 * 60 * 60 * 1000;
 
 /// A member's side of one connection to the host.
 #[derive(Default)]
@@ -25,14 +29,13 @@ pub struct Sync {
     /// The first answer is in, so what is ahead of us is known.
     ready: bool,
     pull_due: bool,
-    /// The newest of our messages the host has, by channel.
-    host_heads: HashMap<ChannelId, u64>,
+    /// The newest the host has of each stream, by channel and device.
+    host_heads: HashMap<(ChannelId, DeviceId), u64>,
+    /// The envelopes the host has.
+    host_holding: HashSet<[u8; 16]>,
     /// Each with the pictures that must be here before it is sent: once it is,
     /// the host forgets them.
     acks: Vec<(Receipt, Vec<Hash>)>,
-    seen: Vec<[u8; 16]>,
-    /// Envelopes the host has taken on this connection.
-    pushed: HashSet<[u8; 16]>,
     /// Envelopes and pictures the host had no room for.
     full: HashSet<[u8; 16]>,
     full_pictures: HashSet<Hash>,
@@ -80,10 +83,6 @@ impl Talk<'_> {
         }
         if let Some(ask) = self.next_ack(sync)? {
             return Ok(Some(ask));
-        }
-        if !sync.seen.is_empty() {
-            let count = sync.seen.len().min(IDS);
-            return Ok(Some(Ask::Seen(sync.seen.drain(..count).collect())));
         }
         if let Some(ask) = self.next_upload(sync)? {
             return Ok(Some(ask));
@@ -142,8 +141,17 @@ impl Talk<'_> {
     }
 
     fn pull(&self) -> anyhow::Result<Ask> {
+        let holding = self
+            .c()
+            .prepare(
+                "SELECT envelope FROM unsent WHERE grp = ?1
+                 UNION SELECT envelope FROM held WHERE grp = ?1 LIMIT ?2",
+            )?
+            .query_map(params![self.group(), NAMED as i64], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         Ok(Ask::Pull {
             heads: self.heads()?,
+            holding,
         })
     }
 
@@ -190,28 +198,32 @@ impl Talk<'_> {
             .is_some())
     }
 
+    /// CHT-20: what the host lacks, whoever wrote it.
     fn next_push(&self, sync: &mut Sync) -> anyhow::Result<Option<Ask>> {
-        let me = self.me.device_id();
         let mut size = 0;
         let mut messages = Vec::new();
-        let channels: Vec<ChannelId> = self
-            .c()
-            .prepare("SELECT channel FROM head WHERE grp = ?1 AND device = ?2")?
-            .query_map(params![self.group(), me], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
         let state = self.log.state();
-        for channel in channels.into_iter().filter(|c| state.has_channel(c)) {
-            let beyond = sync.host_heads.get(&channel).copied().unwrap_or(0);
+        for head in self.heads()? {
+            let beyond = sync
+                .host_heads
+                .get(&(head.channel, head.device))
+                .copied()
+                .unwrap_or(0);
+            if head.seq <= beyond || !state.has_channel(&head.channel) {
+                continue;
+            }
             let mut statement = self.c().prepare(
                 "SELECT bytes, picture FROM wire WHERE grp = ?1 AND channel = ?2 AND device = ?3
                  AND seq > ?4 ORDER BY seq LIMIT 100",
             )?;
-            let rows = statement
-                .query_map(params![self.group(), channel, me, stamp(beyond)], |r| {
-                    Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<Hash>>(1)?))
-                })?;
+            let rows = statement.query_map(
+                params![self.group(), head.channel, head.device, stamp(beyond)],
+                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<Hash>>(1)?)),
+            )?;
+            let mut any = false;
             for row in rows {
                 let (bytes, picture) = row?;
+                any = true;
                 // Nothing may overtake a message whose picture is not there.
                 if self.uploading(picture)? || size >= BATCH || messages.len() >= BATCH_ITEMS {
                     break;
@@ -219,11 +231,17 @@ impl Talk<'_> {
                 size += bytes.len();
                 messages.push(crypto::decode::<ChannelMessage>(&bytes, BATCH)?);
             }
+            // Nothing of it is left here to give, such as after it expired.
+            if !any {
+                sync.host_heads
+                    .insert((head.channel, head.device), head.seq);
+            }
         }
         let mut envelopes = Vec::new();
-        let mut statement = self
-            .c()
-            .prepare("SELECT envelope, bytes, picture FROM unsent WHERE grp = ?1 ORDER BY rowid")?;
+        let mut statement = self.c().prepare(
+            "SELECT envelope, bytes, picture FROM unsent WHERE grp = ?1
+             UNION SELECT envelope, bytes, picture FROM held WHERE grp = ?1",
+        )?;
         let rows = statement.query_map(params![self.group()], |r| {
             Ok((
                 r.get::<_, [u8; 16]>(0)?,
@@ -233,7 +251,10 @@ impl Talk<'_> {
         })?;
         for row in rows {
             let (id, bytes, picture) = row?;
-            if sync.pushed.contains(&id) || sync.full.contains(&id) || self.uploading(picture)? {
+            if sync.host_holding.contains(&id)
+                || sync.full.contains(&id)
+                || self.uploading(picture)?
+            {
                 continue;
             }
             if size >= BATCH || envelopes.len() >= BATCH_ITEMS {
@@ -285,8 +306,11 @@ impl Talk<'_> {
             Answer::Batch {
                 messages,
                 envelopes,
+                copies,
                 receipts,
                 heads,
+                holding,
+                wanted,
                 more,
             } => {
                 for head in &heads {
@@ -294,25 +318,44 @@ impl Talk<'_> {
                     // sent; carry on after them.
                     if head.device == self.me.device_id() {
                         self.set_head(head)?;
-                        let known = sync.host_heads.entry(head.channel).or_default();
-                        *known = (*known).max(head.seq);
                     }
+                    let known = sync
+                        .host_heads
+                        .entry((head.channel, head.device))
+                        .or_default();
+                    *known = (*known).max(head.seq);
                 }
+                sync.host_holding.extend(holding.into_iter().take(NAMED));
                 for message in &messages {
                     self.apply_channel(message, &mut changes)?;
                 }
                 for envelope in &envelopes {
-                    if self.apply_envelope(envelope, &mut changes)?
-                        && !sync.acks.iter().any(|a| a.0.envelope == envelope.id)
-                    {
+                    if self.apply_envelope(envelope, &mut changes)? {
                         let receipt = Receipt::new(self.me, &self.group(), envelope.id);
-                        sync.acks.push((receipt, envelope.blobs.clone()));
+                        // To pass on to a later host, too.
+                        self.keep_receipt(&receipt)?;
+                        if !sync.acks.iter().any(|a| a.0.envelope == envelope.id) {
+                            sync.acks.push((receipt, envelope.blobs.clone()));
+                        }
                     }
+                }
+                for envelope in &copies {
+                    sync.host_holding.insert(envelope.id);
+                    self.keep_copy(envelope)?;
                 }
                 for receipt in &receipts {
                     self.receipted(receipt, &mut changes)?;
-                    sync.seen.push(receipt.envelope);
                 }
+                // Pictures of copies we no longer hold.
+                self.drop_waiting()?;
+                // What we know was delivered and the host still holds.
+                for receipt in self.receipts_for(&sync.host_holding)? {
+                    if !sync.acks.iter().any(|a| a.0.envelope == receipt.envelope) {
+                        sync.host_holding.remove(&receipt.envelope);
+                        sync.acks.push((receipt, Vec::new()));
+                    }
+                }
+                self.give(&wanted)?;
                 sync.ready = true;
                 sync.pull_due |= more;
             }
@@ -322,16 +365,16 @@ impl Talk<'_> {
                 full,
             } => {
                 for id in messages {
-                    let header: Option<(ChannelId, i64)> = self
+                    let header: Option<(ChannelId, DeviceId, i64)> = self
                         .c()
                         .query_row(
-                            "SELECT channel, seq FROM wire WHERE grp = ?1 AND id = ?2",
+                            "SELECT channel, device, seq FROM wire WHERE grp = ?1 AND id = ?2",
                             params![self.group(), id],
-                            |r| Ok((r.get(0)?, r.get(1)?)),
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                         )
                         .optional()?;
-                    if let Some((channel, seq)) = header {
-                        let known = sync.host_heads.entry(channel).or_default();
+                    if let Some((channel, device, seq)) = header {
+                        let known = sync.host_heads.entry((channel, device)).or_default();
                         *known = (*known).max(u64::try_from(seq).unwrap_or(0));
                     }
                     self.mark_stored(
@@ -342,7 +385,7 @@ impl Talk<'_> {
                     )?;
                 }
                 for id in envelopes {
-                    sync.pushed.insert(id);
+                    sync.host_holding.insert(id);
                     self.mark_stored(
                         "SELECT message FROM unsent WHERE grp = ?1 AND envelope = ?2",
                         &id,
@@ -419,12 +462,15 @@ impl Talk<'_> {
         Ok(())
     }
 
-    /// A recipient says one of our envelopes arrived.
+    /// A recipient says an envelope arrived: drop our copy, and if it was ours,
+    /// say so to the person.
     fn receipted(&self, receipt: &Receipt, changes: &mut Changes) -> anyhow::Result<()> {
-        let found: Option<(PersonId, i64)> = self
+        let found: Option<(PersonId, Option<i64>)> = self
             .c()
             .query_row(
-                "SELECT recipient, message FROM unsent WHERE grp = ?1 AND envelope = ?2",
+                "SELECT recipient, message FROM unsent WHERE grp = ?1 AND envelope = ?2
+                 UNION ALL
+                 SELECT recipient, NULL FROM held WHERE grp = ?1 AND envelope = ?2 LIMIT 1",
                 params![self.group(), receipt.envelope],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -435,19 +481,144 @@ impl Talk<'_> {
         if receipt.verify(self.log, &recipient).is_err() {
             return Ok(());
         }
-        self.c().execute(
-            "DELETE FROM unsent WHERE grp = ?1 AND envelope = ?2",
-            params![self.group(), receipt.envelope],
-        )?;
-        let left: i64 = self.c().query_row(
-            "SELECT count(*) FROM unsent WHERE grp = ?1 AND message = ?2",
-            params![self.group(), row],
-            |r| r.get(0),
-        )?;
-        if left == 0 {
-            self.set_delivery(row, Delivery::Delivered, changes)?;
+        self.keep_receipt(receipt)?;
+        let pictures: Vec<Hash> = self
+            .c()
+            .prepare(
+                "SELECT picture FROM held WHERE grp = ?1 AND envelope = ?2
+                 AND picture IS NOT NULL",
+            )?
+            .query_map(params![self.group(), receipt.envelope], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for table in ["unsent", "held"] {
+            self.c().execute(
+                &format!("DELETE FROM {table} WHERE grp = ?1 AND envelope = ?2"),
+                params![self.group(), receipt.envelope],
+            )?;
+        }
+        // No longer to be fetched, if only a copy showed it.
+        for picture in pictures {
+            self.c().execute(
+                "DELETE FROM wanted WHERE grp = ?1 AND id = ?2 AND id NOT IN
+                 (SELECT picture FROM held WHERE grp = ?1 AND picture IS NOT NULL
+                  UNION SELECT picture FROM message WHERE grp = ?1 AND picture IS NOT NULL)",
+                params![self.group(), picture],
+            )?;
+        }
+        if let Some(row) = row {
+            let left: i64 = self.c().query_row(
+                "SELECT count(*) FROM unsent WHERE grp = ?1 AND message = ?2",
+                params![self.group(), row],
+                |r| r.get(0),
+            )?;
+            if left == 0 {
+                self.set_delivery(row, Delivery::Delivered, changes)?;
+            }
         }
         Ok(())
+    }
+
+    fn keep_receipt(&self, receipt: &Receipt) -> anyhow::Result<()> {
+        self.c().execute(
+            "INSERT OR IGNORE INTO receipt(grp, envelope, owner, bytes) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                self.group(),
+                receipt.envelope,
+                // When it was kept.
+                stamp(self.now).to_be_bytes(),
+                crypto::encode(receipt)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn expire_receipts(&self) -> anyhow::Result<()> {
+        let cutoff = stamp(self.now.saturating_sub(RECEIPT_MS));
+        self.c().execute(
+            "DELETE FROM receipt WHERE grp = ?1 AND owner < ?2",
+            params![self.group(), cutoff.to_be_bytes()],
+        )?;
+        Ok(())
+    }
+
+    fn receipts_for(&self, envelopes: &HashSet<[u8; 16]>) -> anyhow::Result<Vec<Receipt>> {
+        let mut found = Vec::new();
+        let mut statement = self
+            .c()
+            .prepare("SELECT bytes FROM receipt WHERE grp = ?1 AND envelope = ?2")?;
+        for id in envelopes {
+            if found.len() >= IDS {
+                break;
+            }
+            let bytes: Option<Vec<u8>> = statement
+                .query_row(params![self.group(), id], |r| r.get(0))
+                .optional()?;
+            if let Some(bytes) = bytes {
+                found.push(crypto::decode::<Receipt>(&bytes, 256)?);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Member: keep an envelope for someone else, room permitting (CHT-14).
+    fn keep_copy(&self, envelope: &Envelope) -> anyhow::Result<()> {
+        let state = self.log.state();
+        if envelope.check().is_err()
+            || envelope.to == self.me.person_id()
+            || !state.members.contains_key(&envelope.to)
+        {
+            return Ok(());
+        }
+        let bytes = crypto::encode(envelope);
+        let delivered: bool = self.c().query_row(
+            "SELECT count(*) > 0 FROM receipt WHERE grp = ?1 AND envelope = ?2",
+            params![self.group(), envelope.id],
+            |r| r.get(0),
+        )?;
+        if delivered || !self.room_for(bytes.len(), self.held_limit()?)? {
+            return Ok(());
+        }
+        let picture = envelope.blobs.first().copied();
+        self.hold(&envelope.id, &envelope.to, &bytes, picture)?;
+        if let Some(picture) = picture {
+            if !self.has_blob(&picture)? {
+                self.c().execute(
+                    "INSERT OR IGNORE INTO wanted(grp, id) VALUES (?1, ?2)",
+                    params![self.group(), picture],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Member: send the host the pictures it lacks and we have.
+    fn give(&self, wanted: &[Hash]) -> anyhow::Result<()> {
+        for id in wanted.iter().take(NAMED) {
+            self.c().execute(
+                "INSERT OR IGNORE INTO upload(grp, id, waiting)
+                 SELECT grp, id, EXISTS(
+                     SELECT 1 FROM unsent WHERE grp = ?1 AND picture = ?2
+                     UNION ALL SELECT 1 FROM held WHERE grp = ?1 AND picture = ?2)
+                 FROM blob WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Host: pictures that something here shows and that we do not have.
+    fn lacking(&self) -> anyhow::Result<Vec<Hash>> {
+        Ok(self
+            .c()
+            .prepare(
+                "SELECT picture FROM wire WHERE grp = ?1 AND picture IS NOT NULL
+                 UNION SELECT picture FROM held WHERE grp = ?1 AND picture IS NOT NULL
+                 UNION SELECT id FROM wanted WHERE grp = ?1
+                 EXCEPT SELECT id FROM blob WHERE grp = ?1
+                 LIMIT ?2",
+            )?
+            .query_map(params![self.group(), NAMED as i64], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
     }
 
     fn downloaded(
@@ -464,16 +635,36 @@ impl Talk<'_> {
             sync.missing.insert(id);
             return Ok(());
         }
+        // A picture of a copy is held for someone, and counts as that (CHT-14).
+        let waiting: bool = self.c().query_row(
+            "SELECT EXISTS(SELECT 1 FROM held WHERE grp = ?1 AND picture = ?2)
+             AND NOT EXISTS(SELECT 1 FROM message WHERE grp = ?1 AND picture = ?2)",
+            params![self.group(), id],
+            |r| r.get(0),
+        )?;
+        if offset == 0 && waiting && !self.room_for(total as usize, self.held_limit()?)? {
+            // Without its picture the copy is no use: let others carry it.
+            self.c().execute(
+                "DELETE FROM held WHERE grp = ?1 AND picture = ?2",
+                params![self.group(), id],
+            )?;
+            self.c().execute(
+                "DELETE FROM wanted WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id],
+            )?;
+            sync.missing.insert(id);
+            return Ok(());
+        }
         have.extend_from_slice(data);
         if have.len() < total as usize {
-            return self.keep_partial(&id, &have, false);
+            return self.keep_partial(&id, &have, waiting);
         }
         self.c().execute(
             "DELETE FROM partial WHERE grp = ?1 AND id = ?2",
             params![self.group(), id],
         )?;
         if have.len() == total as usize && history::blob_id(&have) == id {
-            self.save_blob(&id, &have, false)?;
+            self.save_blob(&id, &have, waiting)?;
             self.c().execute(
                 "DELETE FROM wanted WHERE grp = ?1 AND id = ?2",
                 params![self.group(), id],
@@ -526,7 +717,6 @@ impl Talk<'_> {
     /// Host: put our own envelopes where the others' are, room permitting.
     pub(crate) fn hold_own(&self, changes: &mut Changes) -> anyhow::Result<()> {
         let limit = self.held_limit()?;
-        let me = self.me.person_id();
         type Unheld = ([u8; 16], PersonId, Vec<u8>, Option<Hash>, i64);
         let waiting: Vec<Unheld> = self
             .c()
@@ -544,7 +734,7 @@ impl Talk<'_> {
                 self.set_delivery(row, Delivery::HostFull, changes)?;
                 continue;
             }
-            self.hold(&envelope, &recipient, &me, &bytes, picture)?;
+            self.hold(&envelope, &recipient, &bytes, picture)?;
             self.set_delivery(row, Delivery::Sent, changes)?;
         }
         Ok(())
@@ -554,18 +744,16 @@ impl Talk<'_> {
         &self,
         envelope: &[u8; 16],
         recipient: &PersonId,
-        uploader: &PersonId,
         bytes: &[u8],
         picture: Option<Hash>,
     ) -> anyhow::Result<()> {
         self.c().execute(
-            "INSERT OR IGNORE INTO held(grp, envelope, recipient, uploader, bytes, size, picture)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT OR IGNORE INTO held(grp, envelope, recipient, bytes, size, picture)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 self.group(),
                 envelope,
                 recipient,
-                uploader,
                 bytes,
                 i64::try_from(bytes.len())?,
                 picture
@@ -585,16 +773,17 @@ impl Talk<'_> {
         let mut changes = Changes::default();
         let mut news = false;
         let answer = match ask {
-            Ask::Pull { heads } => self.batch(&person, &device, &heads)?,
+            Ask::Pull { heads, holding } => self.batch(&person, &device, &heads, &holding)?,
             Ask::Push {
                 messages,
                 envelopes,
             } => {
                 let mut stored = Vec::new();
                 for message in messages.iter().take(BATCH_ITEMS) {
-                    // A member sends only what their own device wrote.
+                    // Anyone may pass on another's message: it is signed by its
+                    // writer (CHT-3).
                     if let Ok(header) = message.header() {
-                        if header.device == device && self.apply_channel(message, &mut changes)? {
+                        if self.apply_channel(message, &mut changes)? {
                             self.pictures_shown(&header.blobs)?;
                             news = true;
                         }
@@ -607,7 +796,10 @@ impl Talk<'_> {
                 let limit = self.held_limit()?;
                 let state = self.log.state();
                 for envelope in envelopes.iter().take(BATCH_ITEMS) {
-                    let fine = envelope.check().is_ok() && state.members.contains_key(&envelope.to);
+                    let fine = envelope.check().is_ok()
+                        && state.members.contains_key(&envelope.to)
+                        // Not one that already arrived.
+                        && self.receipts_for(&HashSet::from([envelope.id]))?.is_empty();
                     // Kept or refused for lack of room, its pictures have been
                     // accounted for.
                     if fine {
@@ -622,8 +814,7 @@ impl Talk<'_> {
                                     params![self.group(), picture],
                                 )?;
                             }
-                            let receipt = Receipt::new(self.me, &self.group(), envelope.id);
-                            self.keep_receipt(&person, &receipt)?;
+                            self.keep_receipt(&Receipt::new(self.me, &self.group(), envelope.id))?;
                         }
                     } else if fine {
                         let bytes = crypto::encode(envelope);
@@ -634,7 +825,6 @@ impl Talk<'_> {
                         self.hold(
                             &envelope.id,
                             &envelope.to,
-                            &person,
                             &bytes,
                             envelope.blobs.first().copied(),
                         )?;
@@ -652,21 +842,12 @@ impl Talk<'_> {
             }
             Ask::Ack(receipts) => {
                 for receipt in receipts.iter().take(IDS) {
-                    news |= self.delivered(&person, receipt, &mut changes)?;
+                    news |= self.delivered(receipt, &mut changes)?;
                 }
                 if news {
                     // There is room for what had to wait.
                     self.hold_own(&mut changes)?;
                     self.drop_waiting()?;
-                }
-                Answer::Done
-            }
-            Ask::Seen(envelopes) => {
-                for envelope in envelopes.iter().take(IDS) {
-                    self.c().execute(
-                        "DELETE FROM receipt WHERE grp = ?1 AND envelope = ?2 AND owner = ?3",
-                        params![self.group(), envelope, person],
-                    )?;
                 }
                 Answer::Done
             }
@@ -679,64 +860,39 @@ impl Talk<'_> {
                 data,
             } => {
                 let (next, full) = self.take_chunk(id, offset, total, waiting, &data)?;
+                // Others may have been waiting for it.
+                news |= self.has_blob(&id)?;
                 Answer::BlobStored { id, next, full }
             }
         };
         Ok((answer, changes, news))
     }
 
-    fn keep_receipt(&self, owner: &PersonId, receipt: &Receipt) -> anyhow::Result<()> {
-        self.c().execute(
-            "INSERT OR REPLACE INTO receipt(grp, envelope, owner, bytes) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                self.group(),
-                receipt.envelope,
-                owner,
-                crypto::encode(receipt)
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// Host: a recipient confirms an envelope.
-    fn delivered(
-        &self,
-        recipient: &PersonId,
-        receipt: &Receipt,
-        changes: &mut Changes,
-    ) -> anyhow::Result<bool> {
-        let uploader: Option<PersonId> = self
-            .c()
-            .query_row(
-                "SELECT uploader FROM held WHERE grp = ?1 AND envelope = ?2 AND recipient = ?3",
-                params![self.group(), receipt.envelope, recipient],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(uploader) = uploader else {
-            return Ok(false);
-        };
-        if receipt.verify(self.log, recipient).is_err() {
-            return Ok(false);
-        }
-        self.c().execute(
-            "DELETE FROM held WHERE grp = ?1 AND envelope = ?2",
+    /// Host: a recipient's receipt, whoever brought it.
+    fn delivered(&self, receipt: &Receipt, changes: &mut Changes) -> anyhow::Result<bool> {
+        let before: i64 = self.c().query_row(
+            "SELECT (SELECT count(*) FROM held WHERE grp = ?1 AND envelope = ?2)
+                  + (SELECT count(*) FROM unsent WHERE grp = ?1 AND envelope = ?2)",
             params![self.group(), receipt.envelope],
+            |r| r.get(0),
         )?;
-        if uploader == self.me.person_id() {
-            self.receipted(receipt, changes)?;
-        } else {
-            self.keep_receipt(&uploader, receipt)?;
-        }
-        Ok(true)
+        self.receipted(receipt, changes)?;
+        Ok(before > 0)
     }
 
-    /// Host: forget pictures that were only waiting and no longer are.
+    /// Forget pictures that were only waiting and no longer are.
     fn drop_waiting(&self) -> anyhow::Result<()> {
         self.c().execute(
             "DELETE FROM blob WHERE grp = ?1 AND waiting AND fresh < ?2 AND id NOT IN
-             (SELECT picture FROM held WHERE grp = ?1 AND picture IS NOT NULL)",
+             (SELECT picture FROM held WHERE grp = ?1 AND picture IS NOT NULL
+              UNION SELECT picture FROM unsent WHERE grp = ?1 AND picture IS NOT NULL
+              UNION SELECT picture FROM message WHERE grp = ?1 AND picture IS NOT NULL)",
             params![self.group(), self.stale()],
+        )?;
+        self.c().execute(
+            "DELETE FROM upload WHERE grp = ?1 AND id NOT IN
+             (SELECT id FROM blob WHERE grp = ?1)",
+            params![self.group()],
         )?;
         Ok(())
     }
@@ -746,16 +902,19 @@ impl Talk<'_> {
         person: &PersonId,
         device: &DeviceId,
         heads: &[Head],
+        holding: &[[u8; 16]],
     ) -> anyhow::Result<Answer> {
         let theirs: HashMap<(ChannelId, DeviceId), u64> = heads
             .iter()
             .map(|h| ((h.channel, h.device), h.seq))
             .collect();
+        let theirs_hold: HashSet<[u8; 16]> = holding.iter().take(NAMED).copied().collect();
         let state = self.log.state();
         let mine = self.heads()?;
         let mut size = 0;
         let mut messages = Vec::new();
         let mut envelopes = Vec::new();
+        let mut copies = Vec::new();
         let mut more = false;
         // Stickers and pictures of people first, and channels before the rest.
         for head in &mine {
@@ -789,31 +948,49 @@ impl Talk<'_> {
                 messages.push(crypto::decode::<ChannelMessage>(&bytes, BATCH)?);
             }
         }
-        let mut statement = self
-            .c()
-            .prepare("SELECT bytes FROM held WHERE grp = ?1 AND recipient = ?2 ORDER BY rowid")?;
-        let rows =
-            statement.query_map(params![self.group(), person], |r| r.get::<_, Vec<u8>>(0))?;
-        for bytes in rows {
-            let bytes = bytes?;
-            if size >= BATCH || envelopes.len() >= BATCH_ITEMS {
-                more = true;
-                break;
+        // Their own envelopes first, then copies of others' to carry (CHT-13).
+        let mut statement = self.c().prepare(
+            "SELECT envelope, recipient, bytes FROM held WHERE grp = ?1
+             ORDER BY recipient != ?2, rowid",
+        )?;
+        let rows = statement.query_map(params![self.group(), person], |r| {
+            Ok((
+                r.get::<_, [u8; 16]>(0)?,
+                r.get::<_, PersonId>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        let mut held = Vec::new();
+        for row in rows {
+            let (id, recipient, bytes) = row?;
+            held.push(id);
+            let mine = recipient == *person;
+            if !mine && theirs_hold.contains(&id) {
+                continue;
+            }
+            if size >= BATCH || envelopes.len() + copies.len() >= BATCH_ITEMS {
+                // Copies that do not fit come another time, without asking at
+                // once: a member with no room would ask for ever.
+                more |= mine;
+                continue;
             }
             size += bytes.len();
-            envelopes.push(crypto::decode::<Envelope>(&bytes, BATCH)?);
+            let envelope = crypto::decode::<Envelope>(&bytes, BATCH)?;
+            if mine {
+                envelopes.push(envelope);
+            } else {
+                copies.push(envelope);
+            }
         }
-        let receipts = self
-            .c()
-            .prepare("SELECT bytes FROM receipt WHERE grp = ?1 AND owner = ?2 LIMIT 200")?
-            .query_map(params![self.group(), person], |r| r.get::<_, Vec<u8>>(0))?
-            .map(|b| Ok(crypto::decode::<Receipt>(&b?, 256)?))
-            .collect::<anyhow::Result<Vec<_>>>()?;
+        held.truncate(NAMED);
         Ok(Answer::Batch {
             messages,
             envelopes,
-            receipts,
-            heads: mine.into_iter().filter(|h| h.device == *device).collect(),
+            copies,
+            receipts: self.receipts_for(&theirs_hold)?,
+            heads: mine,
+            holding: held,
+            wanted: self.lacking()?,
             more,
         })
     }
@@ -883,9 +1060,19 @@ impl Talk<'_> {
         )?;
         if have.len() == total as usize && history::blob_id(&have) == id {
             self.save_blob(&id, &have, waiting)?;
+            let shown: bool = self.c().query_row(
+                "SELECT count(*) > 0 FROM (SELECT 1 FROM wire WHERE grp = ?1 AND picture = ?2
+                 UNION ALL SELECT 1 FROM held WHERE grp = ?1 AND picture = ?2)",
+                params![self.group(), id],
+                |r| r.get(0),
+            )?;
             self.c().execute(
                 "UPDATE blob SET fresh = ?3 WHERE grp = ?1 AND id = ?2",
-                params![self.group(), id, stamp(self.now)],
+                params![self.group(), id, if shown { 0 } else { stamp(self.now) }],
+            )?;
+            self.c().execute(
+                "DELETE FROM wanted WHERE grp = ?1 AND id = ?2",
+                params![self.group(), id],
             )?;
         }
         drop

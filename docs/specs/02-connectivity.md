@@ -100,10 +100,18 @@ only.
 
 ### Built in M1
 
-Sources a) and d), and a new invite for e). Local discovery and records passed
-on by members come later. A host publishes its record when it changes and
-every half hour. Records older than two hours, or signed by a device other than
-the host's, are not used.
+Sources a) and d), and a new invite for e). A host publishes its record when it
+changes and every half hour. Records older than two hours, or signed by a device
+that is not a member's, are not used.
+
+### Added in M3
+
+Source b): the host sends every member the "next in line" list with addresses
+(HST-18). Source c): the host announces itself over mDNS as
+`<name>._mumopolis._udp.local`, where the name is made from the group's secret
+and the hour, and members look for it before each try, in "Local network only"
+mode too. Only a member's device key is accepted from whatever answers
+(SEC-13).
 
 ## Limits to state in the app
 

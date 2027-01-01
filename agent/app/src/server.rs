@@ -44,6 +44,7 @@ fn settings(dir: &Path, port: u16, password: &str) -> String {
          serverpassword={password}\n\
          database={}\n\
          mumopolisMembers={}\n\
+         mumopolisRooms=rooms.json\n\
          bandwidth={BANDWIDTH}\n\
          users=50\n\
          allowping=false\n\
@@ -74,6 +75,7 @@ impl Server {
         group: &State,
     ) -> anyhow::Result<Self> {
         let roster = Roster::create(dir, group)?;
+        take_over_rooms(dir)?;
         let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port();
         let ini = dir.join("server.ini");
         std::fs::write(&ini, settings(dir, port, password))?;
@@ -128,6 +130,30 @@ impl Server {
         }
         bail!("the voice server did not answer")
     }
+}
+
+/// HST-11: if another PC has hosted since we did, start a new database from its
+/// copy of the rooms. Ours is out of date, and registrations come from the
+/// membership list anyway.
+fn take_over_rooms(dir: &Path) -> std::io::Result<()> {
+    let gone = |name: &str| match std::fs::remove_file(dir.join(name)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    // Written afresh by the server; an old one must not be passed on.
+    gone("rooms.json")?;
+    if dir.join("rooms.received").is_file() {
+        for name in [
+            "server.sqlite",
+            "server.sqlite-journal",
+            "server.sqlite-wal",
+            "server.sqlite-shm",
+        ] {
+            gone(name)?;
+        }
+        std::fs::rename(dir.join("rooms.received"), dir.join("rooms.json.import"))?;
+    }
+    Ok(())
 }
 
 /// Read the certificate of the server we just started, over loopback.

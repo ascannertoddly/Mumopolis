@@ -33,19 +33,19 @@ pub const CHUNK: usize = 256 * 1024;
 /// queues up without limit.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Ask {
-    /// What do you have beyond this?
+    /// What do you have beyond this? `holding` names the envelopes I have,
+    /// my own and those kept for others (CHT-13).
     Pull {
         heads: Vec<Head>,
+        holding: Vec<[u8; 16]>,
     },
-    /// What I wrote that you do not have.
+    /// What I have that you do not, whoever wrote it (CHT-20).
     Push {
         messages: Vec<ChannelMessage>,
         envelopes: Vec<history::Envelope>,
     },
-    /// These envelopes reached me.
+    /// These envelopes reached their recipients.
     Ack(Vec<Receipt>),
-    /// I have these receipts for what I sent.
-    Seen(Vec<[u8; 16]>),
     BlobGet {
         id: Hash,
         offset: u32,
@@ -65,10 +65,16 @@ pub enum Answer {
     Batch {
         messages: Vec<ChannelMessage>,
         envelopes: Vec<history::Envelope>,
-        /// For what this member sent earlier.
+        /// Envelopes for other members, to keep until they are delivered.
+        copies: Vec<history::Envelope>,
+        /// For envelopes the member said it holds and has no need to any more.
         receipts: Vec<Receipt>,
-        /// What the host has from this member's device.
+        /// The newest of every stream the host has.
         heads: Vec<Head>,
+        /// The envelopes the host holds.
+        holding: Vec<[u8; 16]>,
+        /// Pictures the host should have and does not.
+        wanted: Vec<Hash>,
         more: bool,
     },
     Stored {
@@ -107,6 +113,49 @@ pub struct Pending {
     pub name: String,
 }
 
+/// HST-18: a PC that may host next, and where to find it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Successor {
+    pub device: DeviceId,
+    pub addresses: Vec<std::net::SocketAddr>,
+    pub tunnel: Option<String>,
+}
+
+/// HST-2 and HST-4: what a member tells the host about itself as a candidate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// It has the voice server and has not chosen "never host".
+    pub can_host: bool,
+    /// Where it would listen.
+    pub addresses: Vec<std::net::SocketAddr>,
+    /// Connections from outside have reached it, or a tunnel is wanted.
+    pub open: bool,
+    pub on_battery: bool,
+    pub upload_kbit: Option<u32>,
+    /// Hours connected and unexpected drops over the last 14 days.
+    pub hours: u32,
+    pub drops: u32,
+    /// Of its connection to the host, lately.
+    pub delay_ms: Option<u32>,
+    pub loss_permille: Option<u32>,
+}
+
+/// HST-8: how strong a host's claim is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    pub term: u64,
+    /// Members connected to it.
+    pub connected: u32,
+}
+
+impl Standing {
+    /// Whether the host with this standing and device keeps hosting: more
+    /// members connected, then the higher term, then the lower device ID.
+    pub fn beats(self, device: &DeviceId, other: Self, other_device: &DeviceId) -> bool {
+        (self.connected, self.term, other_device) > (other.connected, other.term, device)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum ToHost {
     /// Always first. `join` is set by someone who is not yet a member.
@@ -119,6 +168,25 @@ pub enum ToHost {
     Refuse(DeviceId),
     Chat(Envelope),
     History(Ask),
+    /// Membership changes the sender has and the host may not (CHT-20).
+    Known(Vec<SignedOp>),
+    Report(Report),
+    /// INV-3: an invite this admin made.
+    Invite {
+        secret: [u8; 16],
+        expires: u64,
+    },
+    /// HST-5: an admin moves the host.
+    MoveHost(DeviceId),
+    /// First, instead of `Hello`, from another PC that hosts this group
+    /// (HST-8).
+    Claim {
+        device: DeviceCert,
+        standing: Standing,
+        at: Successor,
+    },
+    /// HST-17: bytes to time an upload with.
+    Probe(Vec<u8>),
 }
 
 /// Why the host said no, so that the newcomer knows what to do next.
@@ -136,9 +204,11 @@ pub enum ToMember {
     /// Sent first, so that the member can check who is hosting.
     Hello {
         device: DeviceCert,
+        standing: Standing,
     },
-    /// INV-2: nothing about the group until an admin approves.
-    Waiting,
+    /// INV-2: nothing about the group until an admin approves. The host shows
+    /// that it knows the invite too (INV-3).
+    Waiting(Hash),
     Refused(Refusal),
     /// The member's state: the whole log and how to log in to the server.
     Welcome {
@@ -148,6 +218,8 @@ pub enum ToMember {
         /// Where to find the host next time.
         addresses: Vec<std::net::SocketAddr>,
         tunnel: Option<String>,
+        /// The host's term (HST-6).
+        term: u64,
     },
     Ops(Vec<SignedOp>),
     /// The whole log, to replace the member's: a change of theirs was refused.
@@ -159,6 +231,20 @@ pub enum ToMember {
     /// Something new is waiting: ask.
     Poke,
     Removed(PersonId),
+    /// HST-18 and INV-3: who hosts next, in order, and the open invites.
+    Next {
+        list: Vec<Successor>,
+        invites: Vec<([u8; 16], u64)>,
+        /// Members online, the host included (HST-17).
+        online: u32,
+    },
+    /// HST-7: this host is stopping. The first listed takes over at once.
+    Leaving {
+        next: Vec<Successor>,
+    },
+    ProbeDone(u32),
+    /// HST-11: the voice server's rooms, permissions and bans.
+    Rooms(Vec<u8>),
     /// The host's addresses or tunnel changed (CON-10, CON-12).
     Addresses {
         addresses: Vec<std::net::SocketAddr>,

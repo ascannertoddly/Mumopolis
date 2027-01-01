@@ -46,7 +46,7 @@ version and a purpose label.
 
 ## Invites
 
-- **INV-1** `mumopolis://join/<data>` holds the group ID, the inviting admin's
+- **INV-1** `mumopolis://join/<data>` holds the group ID, the group creator's
   key fingerprint, a random 128-bit single-use secret, an expiry (24 hours by
   default) and current addresses. The app also has a "paste invite" box.
 - **INV-2** The newcomer connects, proves the secret and sends their keys and
@@ -54,9 +54,10 @@ version and a purpose label.
   approves or refuses. Nothing about the group is sent before approval.
 - **INV-3** If no admin is online the request waits.
 
-  Until host records can be shared (M3), only the hosting PC creates invites,
-  because a newcomer checks the host against the inviter's key. Any admin who
-  is connected can approve.
+  Any admin who is connected can create an invite or approve, whoever hosts. The
+  PCs that may host next are told the invite. A newcomer accepts a host that
+  proves it knows the invite's secret and shows a group made by the person the
+  invite names as its creator.
 - **INV-4** Removal revokes all the person's devices, rotates the group key and
   rendezvous secret, and disconnects them. Returning needs a new invite.
 
@@ -72,6 +73,11 @@ version and a purpose label.
   device and channel and sending what is missing. A forged or altered message,
   or a second message with a number already used, is rejected. A gap is allowed,
   because old messages expire.
+- **CHT-20** Chat stays the same for everyone whoever hosts. On each connection
+  a member and the host compare what they hold and each sends the other what it
+  is missing, whichever device wrote it (signatures are checked, CHT-3), along
+  with membership changes and pictures. Anything one online member has reaches
+  all of them.
 - **CHT-4** Every member keeps the full history of group channels, within the
   history limit.
 - **CHT-5** New members receive older keys and history, unless an admin turned
@@ -101,10 +107,12 @@ version and a purpose label.
   encryption. The recipient checks the signature, drops duplicates and returns a
   signed receipt, on which every holder deletes its copy. An envelope is held
   until it is delivered, however long that takes, or its recipient is removed
-  from the group. The sender sees "waiting" or "delivered". In M2 the holder is
-  the hosting PC, and the sender until then (D22).
-- **CHT-14** A hosting PC holds at most 900 MB of waiting messages and their
-  pictures, across all its groups, a figure its owner can change. When that is
+  from the group. The sender sees "waiting" or "delivered". The host passes a
+  copy to every online member, so whoever hosts next can deliver it; each drops
+  its copy on seeing the receipt.
+- **CHT-14** A PC holds at most 900 MB of waiting messages and their
+  pictures for others, across all its groups, a figure its owner can change. A
+  member with no room keeps no more copies. When a host is
   full nothing held is deleted: new messages stay on the sender's PC, marked
   "waiting: the host's storage is full", and are sent when there is room.
   A host also takes at most 100 MB per group of uploaded pictures that no

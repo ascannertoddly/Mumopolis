@@ -81,9 +81,9 @@ Built in this order, each step tested on Linux before the next:
 
 - Upload measurement, reachability and reliability scores, host choice,
   failover (spec 04).
-- Voice setup kept in the group log, so it follows the host (HST-11).
+- Voice rooms, permissions and bans follow the host (HST-11).
 - Members host while the creator is offline; one PC hosts several groups
-  (HST-12 to HST-16).
+  (HST-12 to HST-14; the upload budget of HST-15 and HST-16 later).
 - Address records passed on by members, and local network discovery (spec 02).
 - Background mode in the tray.
 - **Security gate:** forged or replayed host claims rejected after a failover
@@ -96,6 +96,7 @@ Built in this order, each step tested on Linux before the next:
 ### M4: Reach and extras
 
 - Named Cloudflare tunnels with the person's own token (spec 02).
+- Automatic voice bitrate (VOI-1).
 - Temporary public servers for guests; several servers per group (spec 04).
 - Lending PCs to friends, then to friends of friends (spec 09).
 - Second device with a one-time code (spec 03).
@@ -161,7 +162,7 @@ It would be optional, so groups without it still need no hosted server.
 | Permanent group chat mirrored on all nodes, DMs | 03 | M2 |
 | Temporary chat, encryption in transit and at rest | 03, 08 | M1, M2 |
 | Per-user volume, echo cancellation, all Mumble audio features | 05 | M1, M4 |
-| Automatic and manual bitrate | 05 | M3 |
+| Automatic and manual bitrate | 05 | M4 |
 | Avatars; settings follow the user | 03 | M2, M4 |
 | Temporary public server with link | 04 | M4 |
 | Windows first, portable later | 01 | all |

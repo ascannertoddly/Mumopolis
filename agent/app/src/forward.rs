@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::roster::Roster;
 
@@ -17,6 +19,29 @@ use tokio::task::JoinSet;
 /// Local UDP sockets one member may make the host open.
 const MAX_FLOWS: usize = 4;
 const MAX_PACKET: usize = 2048;
+
+/// Voice packets longer than this carry speech; Mumble's pings are shorter.
+const SPEECH: usize = 60;
+static LAST_SPOKEN: AtomicU64 = AtomicU64::new(0);
+
+fn seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn heard(packet: &[u8]) {
+    if packet.len() > SPEECH {
+        LAST_SPOKEN.store(seconds(), Ordering::Relaxed);
+    }
+}
+
+/// Whether nobody has spoken for `span` seconds, so that a test or a change of
+/// host disturbs nobody.
+pub fn quiet_for(span: u64) -> bool {
+    seconds() >= LAST_SPOKEN.load(Ordering::Relaxed).saturating_add(span)
+}
 
 fn tagged(flow: u16, data: &[u8]) -> Bytes {
     let mut out = BytesMut::with_capacity(data.len() + 2);
@@ -156,6 +181,7 @@ async fn voice_to(local: Arc<UdpSocket>, to: Upstream) {
             let mut flows: Flows<SocketAddr> = Flows::new(server.address);
             loop {
                 if let Ok((len, client)) = local.recv_from(&mut buf).await {
+                    heard(&buf[..len]);
                     let back = local.clone();
                     flows
                         .send(client, &buf[..len], move |data| {
@@ -180,12 +206,14 @@ async fn voice_to(local: Arc<UdpSocket>, to: Upstream) {
                             clients.push(client);
                             clients.len() - 1
                         });
+                        heard(&buf[..len]);
                         // A packet too big for the path is lost, as on any network.
                         let _ = connection.send_datagram(tagged(flow as u16, &buf[..len]));
                     }
                     datagram = connection.read_datagram() => {
                         let Ok(datagram) = datagram else { return };
                         if let Some((flow, data)) = untag(&datagram) {
+                            heard(&data);
                             if let Some(client) = clients.get(usize::from(flow)) {
                                 let _ = local.send_to(&data, client).await;
                             }
@@ -268,6 +296,7 @@ pub async fn serve(connection: quinn::Connection, server: Local) {
         let mut flows: Flows<u16> = Flows::new(server.address);
         while let Ok(datagram) = connection.read_datagram().await {
             if let Some((flow, data)) = untag(&datagram) {
+                heard(&data);
                 let back = connection.clone();
                 flows
                     .send(flow, &data, move |reply| {

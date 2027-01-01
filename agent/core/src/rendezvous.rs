@@ -27,6 +27,9 @@ pub struct Record {
     pub tunnel: Option<String>,
     /// Unix seconds, by the writer's clock.
     pub time: u64,
+    /// A host's term and how many members it has (HST-6); zero otherwise.
+    pub term: u64,
+    pub connected: u32,
 }
 
 /// One place on the lookup network. Whoever knows the secret it comes from can
@@ -56,9 +59,26 @@ impl Slot {
         Self::derive("members", group_key)
     }
 
+    /// Where the host says how to reach it to someone who has only an invite
+    /// (INV-3).
+    pub fn invite_host(secret: &[u8; 16]) -> Self {
+        Self::derive("invite host", secret)
+    }
+
     /// The same for someone who has only an invite.
     pub fn invite(secret: &[u8; 16]) -> Self {
         Self::derive("invite", secret)
+    }
+
+    /// CON-12 c: what the host of this place calls itself on a home network
+    /// during `hour`. It tells nothing to anyone without the secret.
+    pub fn lan_name(&self, hour: u64) -> [u8; 16] {
+        let mut data = self.encryption.to_vec();
+        data.extend(hour.to_be_bytes());
+        let hash = crypto::hash("mumopolis v1 lan name", &data);
+        let mut name = [0; 16];
+        name.copy_from_slice(&hash[..16]);
+        name
     }
 
     /// The seed of the lookup network's own signing key for this place.
@@ -113,6 +133,8 @@ mod tests {
             addresses: vec!["203.0.113.9:4000".parse().unwrap()],
             tunnel: Some("a-b-c.trycloudflare.com".to_owned()),
             time,
+            term: 3,
+            connected: 2,
         }
     }
 

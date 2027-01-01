@@ -46,6 +46,20 @@ pub enum Command {
     },
     /// Try the host again now, or look at the router again.
     Retry {},
+    /// Let an admin move hosting to this person's PC (HST-5).
+    MoveHost {
+        person: String,
+    },
+    /// HST-1 to HST-3: this PC's choices about hosting. Only what is set
+    /// changes; an upload figure of zero forgets the one entered.
+    HostingSettings {
+        #[serde(default)]
+        never_host: Option<bool>,
+        #[serde(default)]
+        testing: Option<bool>,
+        #[serde(default)]
+        upload_mbit: Option<f32>,
+    },
     /// Turn the Cloudflare tunnel of the hosted group on or off. `install`
     /// says the person agreed to have Cloudflare's program installed (CON-9).
     Tunnel {
@@ -242,7 +256,18 @@ pub enum Event {
         name: String,
         me: String,
         hosting: bool,
+        /// Whose PC is hosting now; empty while none is reached.
+        host: String,
         members: Vec<MemberInfo>,
+    },
+    /// This PC's hosting choices and what it has measured (spec 04).
+    Hosting {
+        never_host: bool,
+        testing: bool,
+        /// What the person entered, or 0.
+        upload_mbit: f32,
+        /// What was measured, if nothing was entered, or 0.
+        measured_mbit: f32,
     },
     /// Connect the Mumble client here. The server's certificate must match.
     Voice {

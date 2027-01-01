@@ -1105,6 +1105,7 @@ impl<'a> Talk<'a> {
                 )
             ],
         )?;
+        self.expire_receipts()?;
         // Uploads that were never finished.
         self.c().execute(
             "DELETE FROM partial WHERE grp = ?1 AND fresh > 0 AND fresh < ?2",
@@ -1119,11 +1120,7 @@ impl<'a> Talk<'a> {
     pub fn members_changed(&self) -> anyhow::Result<Changes> {
         let mut changes = Changes::default();
         let state = self.log.state();
-        for table_column in [
-            ("held", "recipient"),
-            ("receipt", "owner"),
-            ("unsent", "recipient"),
-        ] {
+        for table_column in [("held", "recipient"), ("unsent", "recipient")] {
             let (table, column) = table_column;
             let people: Vec<PersonId> = self
                 .c()

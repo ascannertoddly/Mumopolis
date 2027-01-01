@@ -25,13 +25,16 @@
   and on merges to main.
 - **CI-3** Windows build and installer: manual trigger, merge to main, or a
   pull request labelled `build-windows`. A manual run on main with "publish"
-  ticked posts a test pre-release after the build and its checks pass.
+  ticked posts a test pre-release after the build and its checks pass. A manual
+  run on main with "publish_run" posts the installer an earlier run made, the
+  one people tested, if main still holds the same code.
 - **CI-4** `concurrency` per branch with `cancel-in-progress`. Release jobs are
   never cancelled.
 - **CI-5** Cache Cargo, vcpkg or Mumble's prebuilt environment, and compiler
   output, keyed on lock files.
 - **CI-6** `timeout-minutes` on every job: 15 for quick, 90 for Windows.
-- **CI-7** Test installers expire after 14 days (`retention-days`). Keep the
+- **CI-7** Test builds expire after 14 days (`retention-days`), the Windows
+  installer after 60, so that a tested one can still be published. Keep the
   last 3 pre-releases; keep all full releases.
 - **CI-8** Workflows default to `permissions: contents: read`, pin actions to
   commit hashes, and give no secrets to pull requests from forks.

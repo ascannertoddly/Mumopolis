@@ -10,6 +10,8 @@
 #include <QtCore/QString>
 
 class MainWindow;
+class QMenu;
+class QWidget;
 
 namespace Mumopolis {
 
@@ -39,6 +41,17 @@ bool removeAvatar();
 
 /// The client has left the voice server, for whatever reason.
 void voiceDisconnected();
+
+/// VOI-4: the question asked the first time the window is closed. False if the
+/// person cancelled; otherwise their choice is kept as Mumble's quit setting.
+bool askAboutTray(QWidget *window);
+
+/// VOI-4: our entries in the tray menu.
+void addTrayActions(QMenu *menu);
+
+/// VOI-4: "Start with Windows". Nothing to offer elsewhere.
+bool startsWithWindows();
+void setStartWithWindows(bool on);
 
 /// INS-9: versions up to 0.1.44 kept their keys, groups and options inside
 /// Mumble's folder and registry key. Move them to our own, once.
@@ -76,6 +89,8 @@ public:
 	void showVoice(bool connected);
 	/// The group whose voice the client is connected to, or was last.
 	const QString &voiceGroup() const { return m_voiceGroup; }
+	/// HST-3, as the agent last said.
+	bool neverHost() const { return m_neverHost; }
 	Chats *chats() const { return m_chats; }
 
 private:
@@ -94,7 +109,8 @@ private:
 	QString m_openGroup;
 	QString m_voiceGroup;
 	QString m_pendingInvite;
-	bool m_stopping = false;
+	bool m_stopping  = false;
+	bool m_neverHost = false;
 };
 
 } // namespace Mumopolis

@@ -40,6 +40,7 @@ member's old copies.
 | SEC-11 | No HTML rendering or remote loading in chat. |
 | SEC-12 | Address and host records are signed, versioned and expire; older sequence numbers are ignored. |
 | SEC-13 | Only an eligible member or stand-by PC can claim to host; a false claim cannot grant membership or read text. |
+| SEC-27 | A speed test sends Cloudflare no name, key, group or message, only test bytes. |
 | SEC-15 | Public guest servers are separate processes with no access to group secrets. |
 | SEC-16 | Downloaded tools are verified before running; nothing is downloaded without consent. |
 | SEC-17 | Tunnel tokens are stored encrypted. |
@@ -72,8 +73,10 @@ The complete list. Adding one needs a change here.
 | Destination | Why | Can be turned off |
 |---|---|---|
 | Members' agents | The product | Local only mode limits to the local network |
+| Local network multicast (mDNS, 224.0.0.251 and ff02::fb, port 5353) | Find the host on the same network (CON-12) | No; it does not leave the local network |
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
 | api.ipify.org (HTTPS) | Learn outside address | Yes, with Local only |
+| speed.cloudflare.com (HTTPS) | Upload, delay and bufferbloat baseline (HST-1) | Yes, in settings or with Local only |
 | STUN servers | Learn outside address if ipify does not answer; hold the router's path open for hole punching | Yes, with Local only |
 | BitTorrent DHT and its public entry nodes | Find friends | Yes, with Local only |
 | Cloudflare (the tunnel service and `*.trycloudflare.com`) | Tunnels | Off by default |

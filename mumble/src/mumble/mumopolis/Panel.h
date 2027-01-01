@@ -35,6 +35,8 @@ public:
 	void setPending(const QJsonArray &people);
 	/// The hosted group's Cloudflare tunnel, as the agent reports it (CON-9).
 	void setTunnel(const QString &state, const QString &detail);
+	/// This PC's hosting choices and what it has measured, as the agent says.
+	void setHosting(const QJsonObject &hosting);
 	void addChat(const QJsonObject &message);
 	void showInvite(const QString &link);
 	void showProblem(const QString &message);
@@ -48,6 +50,7 @@ private:
 	QString chosenGroup() const;
 	void askToInstallTunnel();
 	void sendTunnel(bool on, bool install);
+	void hostingOptions();
 
 	Controller *m_controller;
 	QComboBox *m_groups;
@@ -64,6 +67,10 @@ private:
 	QPlainTextEdit *m_chat;
 	QLineEdit *m_line;
 	QString m_me;
+	/// Whose PC is hosting, and their name, while one is reached.
+	QString m_hostPerson;
+	QString m_hostName;
+	QJsonObject m_hostingChoices;
 	/// The group whose members are listed.
 	QString m_shown;
 	bool m_voice = false;

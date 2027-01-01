@@ -33,6 +33,7 @@ fn host(dir: &Path, server: &Path) -> (mpsc::Sender<Command>, mpsc::UnboundedRec
         lookup: None,
         cloudflared: None,
         tunnel_loopback: false,
+        speed_test: None,
     };
     let (events, received) = mpsc::unbounded_channel();
     let (commands, incoming) = mpsc::channel(16);
@@ -61,11 +62,18 @@ async fn knock(
         .unwrap();
     let (mut send, mut recv) = connection.accept_bi().await.unwrap();
     read(&mut recv).await.expect("the host's greeting");
+    let join = join(&connection);
+    // Someone who says they are a member also shows the history they know.
+    let member = join.is_none();
     let hello = ToHost::Hello {
         device: me.device_cert(),
-        join: join(&connection),
+        join,
     };
     send.write_all(&wire::frame(&hello)).await.unwrap();
+    if member {
+        let known = ToHost::Known(Vec::new());
+        send.write_all(&wire::frame(&known)).await.unwrap();
+    }
     let answer = read(&mut recv).await;
     (connection, answer)
 }
@@ -186,7 +194,15 @@ async fn sec1_to_sec5_strangers_get_nothing() {
         })
     })
     .await;
-    assert!(matches!(answer, Some(ToMember::Waiting)));
+    // INV-3: the host shows that it knows the invite.
+    assert!(matches!(
+        answer,
+        Some(ToMember::Waiting(proof)) if invite::check_host_proof(
+            &invite.secret,
+            &net::binding(&connection).unwrap(),
+            &proof,
+        )
+    ));
     if let Ok((mut send, mut recv)) = connection.open_bi().await {
         let _ = send.write_all(&[0x16, 0x03, 0x01, 0x00, 0x05]).await;
         let silence = timeout(Duration::from_secs(3), recv.read_to_end(1024)).await;

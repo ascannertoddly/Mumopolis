@@ -43,10 +43,11 @@ CREATE TABLE IF NOT EXISTS unsent(
     grp BLOB NOT NULL, envelope BLOB NOT NULL, message INTEGER NOT NULL,
     recipient BLOB NOT NULL, bytes BLOB NOT NULL, picture BLOB,
     PRIMARY KEY(grp, envelope));
--- As a host: envelopes and receipts waiting for their owner (CHT-13).
+-- Envelopes kept for others until delivered, whoever hosts, and the receipts
+-- that say which were (CHT-13). `owner` of a receipt is when it was kept.
 CREATE TABLE IF NOT EXISTS held(
     grp BLOB NOT NULL, envelope BLOB NOT NULL, recipient BLOB NOT NULL,
-    uploader BLOB NOT NULL, bytes BLOB NOT NULL, size INTEGER NOT NULL, picture BLOB,
+    bytes BLOB NOT NULL, size INTEGER NOT NULL, picture BLOB,
     PRIMARY KEY(grp, envelope));
 CREATE TABLE IF NOT EXISTS receipt(
     grp BLOB NOT NULL, envelope BLOB NOT NULL, owner BLOB NOT NULL, bytes BLOB NOT NULL,
@@ -105,6 +106,10 @@ impl Db {
         db.pragma_update(None, "journal_mode", "wal")?;
         db.pragma_update(None, "synchronous", "normal")?;
         db.execute_batch(SCHEMA)?;
+        // Databases from M2 kept who handed over a held envelope.
+        if db.prepare("SELECT uploader FROM held").is_ok() {
+            db.execute_batch("ALTER TABLE held DROP COLUMN uploader")?;
+        }
         Ok(Self(db))
     }
 

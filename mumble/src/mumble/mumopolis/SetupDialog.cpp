@@ -1,6 +1,8 @@
 // MUMOPOLIS: new file.
 #include "SetupDialog.h"
 
+#include "Controller.h"
+
 #include <QtCore/QSettings>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QDialogButtonBox>
@@ -30,10 +32,17 @@ SetupDialog::SetupDialog(const QString &invite, QWidget *parent)
 	auto *localOnly = new QCheckBox(tr("Only connect on my home network"));
 	localOnly->setChecked(settings.value(QLatin1String("mumopolis/localOnly"), false).toBool());
 
+	auto *startUp = new QCheckBox(tr("Start Mumopolis in the tray when Windows starts"));
+	startUp->setChecked(startsWithWindows());
+#ifndef Q_OS_WIN
+	startUp->hide();
+#endif
+
 	auto *privacy = new QLabel(
 		tr("Friends in your group can see your internet address. Text chat is private to the group. The friend who "
 		   "hosts could technically listen to voice. Unless you tick the box above, Mumopolis asks ipify.org for "
-		   "your address, uses public servers run by Google and Cloudflare to get through routers, and leaves "
+		   "your address, uses public servers run by Google and Cloudflare to get through routers, measures your "
+		   "upload speed with Cloudflare's speed test (you can turn that off in Hosting options), and leaves "
 		   "encrypted notes with your address on the public BitTorrent lookup network, so that your group can find "
 		   "you again."));
 	privacy->setWordWrap(true);
@@ -48,10 +57,11 @@ SetupDialog::SetupDialog(const QString &invite, QWidget *parent)
 	layout->addWidget(m_group);
 	layout->addSpacing(12);
 	layout->addWidget(localOnly);
+	layout->addWidget(startUp);
 	layout->addWidget(privacy);
 	layout->addWidget(m_buttons);
 
-	connect(m_buttons, &QDialogButtonBox::accepted, this, [this, localOnly]() {
+	connect(m_buttons, &QDialogButtonBox::accepted, this, [this, localOnly, startUp]() {
 		QSettings stored;
 		stored.setValue(QLatin1String("mumopolis/name"), myName());
 		const bool changed =
@@ -60,6 +70,7 @@ SetupDialog::SetupDialog(const QString &invite, QWidget *parent)
 		if (changed) {
 			localOnly->setToolTip(tr("Takes effect when Mumopolis restarts"));
 		}
+		setStartWithWindows(startUp->isChecked());
 		accept();
 	});
 	connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

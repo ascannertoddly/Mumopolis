@@ -20,6 +20,10 @@ public:
 
 	/// Empty for an ordinary Mumble server.
 	QString path;
+	/// Where the voice rooms are written for the agent to pass on (HST-11),
+	/// and what was written last.
+	QString roomsPath;
+	QByteArray rooms;
 	/// The group's creator.
 	QString owner;
 	QHash< QString, Member > members;
