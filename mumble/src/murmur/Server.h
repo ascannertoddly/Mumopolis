@@ -346,6 +346,8 @@ public:
 	bool mumopolisIsOwner(const ServerUser &user);
 	QString mumopolisName(const QString &wanted, int ownID);
 	int mumopolisAuthenticate(ServerUser &user, const QString &password);
+	void mumopolisExportRooms();
+	void mumopolisImportRooms();
 
 	void addListener(QHash< ServerUser *, VolumeAdjustment > &listeners, ServerUser &user, const Channel &channel);
 	void processMsg(ServerUser *u, Mumble::Protocol::AudioData audioData, AudioReceiverBuffer &buffer,

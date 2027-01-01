@@ -181,6 +181,7 @@ struct Hosting {
     waiting_since: Option<Instant>,
     /// HST-11: the voice rooms as last sent.
     rooms: Vec<u8>,
+    rooms_file: PathBuf,
     /// Members have been told who hosts after us.
     left: bool,
 }
@@ -191,6 +192,19 @@ impl Hosting {
         Standing {
             term: self.term,
             connected: u32::try_from(connected).unwrap_or(u32::MAX),
+        }
+    }
+
+    /// HST-11: pass on the voice rooms if they have changed.
+    fn send_rooms(&mut self) {
+        let Ok(rooms) = std::fs::read(&self.rooms_file) else {
+            return;
+        };
+        if rooms != self.rooms && rooms.len() <= MAX_ROOMS {
+            for peer in self.peers.values().filter(|p| p.pending.is_none()) {
+                peer.send(&ToMember::Rooms(rooms.clone()));
+            }
+            self.rooms = rooms;
         }
     }
 
@@ -1085,6 +1099,7 @@ impl Agent {
                 bad_since: None,
                 waiting_since: None,
                 rooms: Vec::new(),
+                rooms_file: self.store.group_dir(&group.id).join("rooms.json"),
                 left: false,
             });
             (Role::Host(hosting), endpoint)
@@ -1750,7 +1765,12 @@ impl Agent {
             }
             ToHost::Report(mut report) => {
                 report.addresses.truncate(rendezvous::MAX_ADDRESSES);
-                peer.report = Some(report);
+                // Someone new to rank is worth saying at once.
+                if peer.report.replace(report).is_none() {
+                    hosting.ranked = Instant::now()
+                        .checked_sub(host::RANK_EVERY)
+                        .unwrap_or_else(Instant::now);
+                }
             }
             ToHost::Invite { secret, expires } => {
                 let time = now().as_secs();
@@ -2267,6 +2287,8 @@ impl Agent {
                 self.emit_group();
                 self.emit_voice(&server_certificate)?;
                 self.rotate_if_needed()?;
+                // The host should know at once what we could do for the group.
+                self.report()?;
                 return self.chat_started();
             }
             ToMember::Ops(ops) => {
@@ -2358,7 +2380,7 @@ impl Agent {
     fn host_leaving(&mut self, next: Vec<Successor>) -> anyhow::Result<()> {
         let me = self.identity.device_id();
         let can_host = self.can_host();
-        let session = self.session.as_mut().context("no group is open")?;
+        let session = self.session.as_ref().context("no group is open")?;
         let id = session.group.id;
         let mut handoff = self.store.handoff(&id);
         handoff.next = next
@@ -2366,7 +2388,9 @@ impl Agent {
             .take(mumo_core::membership::MAX_MEMBERS)
             .collect();
         self.store.set_handoff(&id, &handoff)?;
-        let mut takeover = None;
+        // With nobody named, as if it had vanished.
+        let mut takeover = self.after_losing(&session.group);
+        let session = self.session.as_mut().context("no group is open")?;
         if let Some(first) = handoff.next.first() {
             let mut addresses = first.addresses.clone();
             addresses.extend(session.group.host_addresses.iter().copied());
@@ -2487,9 +2511,13 @@ impl Session {
 /// End a running group.
 async fn shut(mut session: Session) {
     if let Role::Host(hosting) = &mut session.role {
-        // HST-7: say who hosts next.
-        let next = hosting.next.clone();
         if hosting.standing().connected > 0 {
+            // HST-11: the rooms as they are now, once the server has written
+            // them down.
+            sleep(Duration::from_millis(1100)).await;
+            hosting.send_rooms();
+            // HST-7: say who hosts next.
+            let next = hosting.next.clone();
             hosting.leave(next);
             host::let_it_leave().await;
         }

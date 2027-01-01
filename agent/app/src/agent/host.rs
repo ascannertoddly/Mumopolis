@@ -28,7 +28,7 @@ const NOTICE: u64 = 5;
 const TURN: u64 = 15;
 /// How often a host tells members who is next, looks for another host, and a
 /// member reports to it.
-const RANK_EVERY: Duration = Duration::from_secs(3);
+pub(super) const RANK_EVERY: Duration = Duration::from_secs(3);
 const LOOK_FOR_OTHERS: Duration = Duration::from_secs(20);
 pub(super) const REPORT_EVERY: Duration = Duration::from_secs(30);
 /// HST-4: what "good enough" means.
@@ -167,6 +167,7 @@ impl Agent {
         let Role::Host(hosting) = &mut session.role else {
             return Ok(());
         };
+        hosting.send_rooms();
         hosting.leave(next.clone());
         let id = session.group.id;
         let first = next.first().context("nobody to hand over to")?;
@@ -321,7 +322,7 @@ impl Agent {
 
     /// HST-2 and HST-17: tell the host about this PC, and time an upload to it
     /// if one is due.
-    fn report(&mut self) -> anyhow::Result<()> {
+    pub(super) fn report(&mut self) -> anyhow::Result<()> {
         let session = self.session.as_ref().context("no group is open")?;
         let Role::Member(joined) = &session.role else {
             return Ok(());
@@ -468,9 +469,6 @@ impl Agent {
             invites,
             online,
         };
-        let rooms = std::fs::read(self.store.group_dir(&id).join("rooms.json"))
-            .ok()
-            .filter(|r| r.len() <= MAX_ROOMS);
         let others = state.members.len() > online as usize;
         let look = others && !hosting.probing && hosting.probed.elapsed() >= LOOK_FOR_OTHERS;
         let move_to = self.doing_badly(&state, &next)?;
@@ -496,14 +494,7 @@ impl Agent {
             self.store.set_handoff(&id, &handoff)?;
         }
         hosting.next = next;
-        if let Some(rooms) = rooms {
-            if rooms != hosting.rooms {
-                for peer in hosting.peers.values().filter(|p| p.pending.is_none()) {
-                    peer.send(&ToMember::Rooms(rooms.clone()));
-                }
-                hosting.rooms = rooms;
-            }
-        }
+        hosting.send_rooms();
         if look {
             hosting.probing = true;
             hosting.probed = Instant::now();
