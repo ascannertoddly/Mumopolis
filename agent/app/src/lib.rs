@@ -5,6 +5,7 @@ pub mod agent;
 pub mod control;
 mod extip;
 mod forward;
+mod lan;
 mod lookup;
 mod media;
 pub mod net;

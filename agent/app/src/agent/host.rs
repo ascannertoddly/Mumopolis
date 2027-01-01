@@ -479,6 +479,7 @@ impl Agent {
         };
 
         let lookup = self.lookup.clone();
+        let lan = self.lan.clone();
         let sender = self.inbox.clone();
         let session = self.session.as_mut().context("no group is open")?;
         let (Role::Host(hosting), Some(log)) = (&mut session.role, &session.log) else {
@@ -525,7 +526,16 @@ impl Agent {
                     .collect(),
                 tunnel: self.store.host_tunnel(&id),
             });
-            let record = log.current_key(&self.identity).zip(lookup);
+            let key = log.current_key(&self.identity);
+            // Another host on the home network announces itself.
+            if let Some((lan, key)) = lan.zip(key.as_ref()) {
+                places.push(Successor {
+                    device: [0; 32],
+                    addresses: lan.find(&Slot::host(key)),
+                    tunnel: None,
+                });
+            }
+            let record = key.zip(lookup);
             let identity = self.identity.clone();
             let inbox = Inbox {
                 session: session.number,

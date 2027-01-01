@@ -30,6 +30,7 @@ use tokio::time::{sleep, timeout};
 use crate::agent::host::{As, MAX_ROOMS};
 use crate::control::{Command, Event, GroupSummary, MemberInfo, Network, PendingInfo};
 use crate::forward::{self, LocalPort, Upstream};
+use crate::lan::Lan;
 use crate::lookup::Lookup;
 use crate::outside::{is_private, Outside, Router};
 use crate::reach::{self, Advert, Means, Target, HANDSHAKE_TIME};
@@ -300,6 +301,8 @@ pub struct Agent {
     quiet: bool,
     hosts_started: bool,
     lookup: Option<Lookup>,
+    /// CON-12 c. Also in "Local network only", where it is the point.
+    lan: Option<Lan>,
     usage: usage::Usage,
 }
 
@@ -510,6 +513,7 @@ impl Agent {
             .and_then(Lookup::start);
         Ok(Self {
             lookup,
+            lan: Lan::start(),
             store,
             db,
             identity,
@@ -1064,6 +1068,9 @@ impl Agent {
                     self.options.stun_servers.clone(),
                 ));
                 tasks.spawn(watch_address(self.options.ip_service.clone(), inbox));
+            }
+            if let Some((lan, address)) = self.lan.clone().zip(endpoint.local_addr().ok()) {
+                tasks.spawn(lan.announce(address.port(), advertised.clone()));
             }
             if let Some(lookup) = &self.lookup {
                 tasks.spawn(reach::publish(
@@ -1881,6 +1888,7 @@ impl Agent {
             .and_then(|log| log.current_key(&self.identity));
         let means = Means {
             lookup: self.lookup.clone(),
+            lan: self.lan.clone(),
             stun: if self.options.local_only {
                 Vec::new()
             } else {

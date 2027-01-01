@@ -22,6 +22,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, sleep_until, timeout, Instant};
 
 use crate::agent::{read_frame, Inbox, Message};
+use crate::lan::Lan;
 use crate::lookup::Lookup;
 use crate::outside::is_private;
 use crate::{net, stun, tunnel};
@@ -228,6 +229,8 @@ pub struct Target {
 /// The means beyond the addresses already known.
 pub struct Means {
     pub lookup: Option<Lookup>,
+    /// The home network (CON-12 c).
+    pub lan: Option<Lan>,
     pub stun: Vec<String>,
     pub identity: Arc<Identity>,
     /// Where we say we are calling from.
@@ -391,6 +394,14 @@ pub async fn dial(
     for round in 1.. {
         // CON-16.
         new_port(&endpoint, &[]).await;
+        // A host on the home network, wherever it was last.
+        if let Some((lan, (slot, _))) = means.lan.as_ref().zip(means.host_record.as_ref()) {
+            let mut addresses = lan.find(slot);
+            addresses.retain(|a| !target.addresses.contains(a));
+            addresses.append(&mut target.addresses);
+            addresses.truncate(MAX_ADDRESSES);
+            target.addresses = addresses;
+        }
         let patient = means.lookup.is_some();
         let knock = means.lookup.clone().zip(means.knock.clone());
         let start = Instant::now();
@@ -620,6 +631,43 @@ async fn welcome_in(mut link: Link, target: &Target, inbox: &Inbox) -> anyhow::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A PC that says it is the group's host, whoever it is.
+    async fn says_it_hosts() -> (SocketAddr, DeviceId) {
+        let identity = Identity::generate();
+        let endpoint = net::endpoint(net::bind(0).unwrap(), &identity, true).unwrap();
+        let port = endpoint.local_addr().unwrap().port();
+        let device = identity.device_cert();
+        let id = identity.device_id();
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let connection = incoming.await.unwrap();
+                let (mut send, _recv) = connection.open_bi().await.unwrap();
+                let hello = ToMember::Hello {
+                    device: device.clone(),
+                    standing: Standing {
+                        term: 9,
+                        connected: 9,
+                    },
+                };
+                send.write_all(&wire::frame(&hello)).await.unwrap();
+                connection.closed().await;
+            }
+        });
+        (SocketAddr::from(([127, 0, 0, 1], port)), id)
+    }
+
+    #[tokio::test]
+    async fn sec13_only_a_member_is_believed_to_be_the_host() {
+        let (address, device) = says_it_hosts().await;
+        let identity = Identity::generate();
+        let endpoint = net::endpoint(net::bind(0).unwrap(), &identity, false).unwrap();
+        let members = |d: DeviceId| Some(Arc::new(vec![d]));
+
+        let refused = attempt(endpoint.clone(), address, members(identity.device_id())).await;
+        assert_eq!(refused.err().unwrap().to_string(), NOT_THE_HOST);
+        assert!(attempt(endpoint, address, members(device)).await.is_ok());
+    }
 
     #[test]
     fn con2_only_addresses_that_can_be_elsewhere_are_knocked_on() {

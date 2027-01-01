@@ -70,6 +70,17 @@ impl Slot {
         Self::derive("invite", secret)
     }
 
+    /// CON-12 c: what the host of this place calls itself on a home network
+    /// during `hour`. It tells nothing to anyone without the secret.
+    pub fn lan_name(&self, hour: u64) -> [u8; 16] {
+        let mut data = self.encryption.to_vec();
+        data.extend(hour.to_be_bytes());
+        let hash = crypto::hash("mumopolis v1 lan name", &data);
+        let mut name = [0; 16];
+        name.copy_from_slice(&hash[..16]);
+        name
+    }
+
     /// The seed of the lookup network's own signing key for this place.
     pub fn signing_seed(&self) -> Key {
         self.signing

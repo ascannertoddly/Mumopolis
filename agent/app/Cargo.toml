@@ -35,6 +35,7 @@ zeroize = "1.9.2"
 rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 base64 = "0.23.1"
+mdns-sd = { version = "0.23.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 mumo-windows = { version = "0.1.0", path = "../windows" }
