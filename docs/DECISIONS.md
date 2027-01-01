@@ -33,6 +33,9 @@
 | D27 | The creator controls who makes channels; a channel's maker and the creator rename or delete it. People edit and delete their own messages; admins delete in channels (2026-12-29). |
 | D28 | Animated custom stickers, added by anyone unless the creator turns them off; people can stop or disable animation. Same avatar in every group unless chosen otherwise. Pictures only in M2, other files later. Desktop notifications, unread counts, replies, reactions, mentions (2026-12-29). |
 | D29 | The pop-out is one window with all chats, the list of them on the right. A host holds up to 900 MB of waiting messages, adjustable under advanced settings. Links show their address before opening, with no previews (2026-12-29). |
+| D30 | M3: each PC's upload, delay, jitter and bufferbloat are first measured against Cloudflare's speed test servers after first run, then checked between friends. It is not a service Cloudflare offers to apps and may be limited or stop; the friend checks and ordinary use carry on without it (2027-01-01). |
+| D31 | A working host is kept when the creator or a better PC comes online. It moves only when it goes away, performs badly for a while, or an admin moves it. The host has to be good enough and dependable, not the best. No upload tests with 2 online (2027-01-01). |
+| D32 | Every online member keeps a sealed copy of messages waiting for someone offline, so that they are delivered whoever hosts. More members see that a message is waiting, for whom and how big, but not from whom or what (2027-01-01). |
 
 ### Outcome of the condition in D12
 
