@@ -9,13 +9,14 @@
 #include "Log.h"
 #include "MainWindow.h"
 #include "Global.h"
+#include "mumopolis/Controller.h" // MUMOPOLIS: VOI-4
 
 #include <QApplication>
 
 TrayIcon::TrayIcon() : QSystemTrayIcon(Global::get().mw), m_statusIcon(Global::get().mw->qiIcon) {
 	setIcon(m_statusIcon);
 
-	setToolTip("Mumble");
+	setToolTip("Mumopolis"); // MUMOPOLIS: VOI-7
 
 	assert(Global::get().mw);
 	assert(Global::get().l);
@@ -134,6 +135,7 @@ void TrayIcon::updateContextMenu() {
 	m_contextMenu->addAction(Global::get().mw->qaAudioDeaf);
 	m_contextMenu->addAction(Global::get().mw->qaTalkingUIToggle);
 	m_contextMenu->addSeparator();
+	Mumopolis::addTrayActions(m_contextMenu); // MUMOPOLIS: VOI-4
 	m_contextMenu->addAction(Global::get().mw->qaQuit);
 }
 

@@ -176,35 +176,34 @@ void Server::mumopolisExportRooms() {
 			links.append(id);
 		}
 
-		channels.append(
-			QJsonObject{ { QLatin1String("id"), static_cast< int >(c->iId) },
-						 { QLatin1String("parent"), c->cParent ? static_cast< int >(c->cParent->iId) : -1 },
-						 { QLatin1String("name"), c->qsName },
-						 { QLatin1String("description"), c->qsDesc },
-						 { QLatin1String("position"), c->iPosition },
-						 { QLatin1String("maxUsers"), static_cast< int >(c->uiMaxUsers) },
-						 { QLatin1String("inheritACL"), c->bInheritACL },
-						 { QLatin1String("links"), links },
-						 { QLatin1String("groups"), groups },
-						 { QLatin1String("acls"), acls } });
+		channels.append(QJsonObject{ { QLatin1String("id"), static_cast< int >(c->iId) },
+									 { QLatin1String("parent"), c->cParent ? static_cast< int >(c->cParent->iId) : -1 },
+									 { QLatin1String("name"), c->qsName },
+									 { QLatin1String("description"), c->qsDesc },
+									 { QLatin1String("position"), c->iPosition },
+									 { QLatin1String("maxUsers"), static_cast< int >(c->uiMaxUsers) },
+									 { QLatin1String("inheritACL"), c->bInheritACL },
+									 { QLatin1String("links"), links },
+									 { QLatin1String("groups"), groups },
+									 { QLatin1String("acls"), acls } });
 	}
 
 	QJsonArray bans;
 	for (const Ban &ban : m_bans) {
-		bans.append(QJsonObject{
-			{ QLatin1String("address"),
-			  QString::fromLatin1(QByteArray::fromStdString(ban.haAddress.toStdString()).toBase64()) },
-			{ QLatin1String("mask"), ban.iMask },
-			{ QLatin1String("username"), ban.qsUsername },
-			{ QLatin1String("hash"), ban.qsHash },
-			{ QLatin1String("reason"), ban.qsReason },
-			{ QLatin1String("start"), ban.qdtStart.toString(Qt::ISODate) },
-			{ QLatin1String("duration"), static_cast< qint64 >(ban.iDuration) } });
+		bans.append(
+			QJsonObject{ { QLatin1String("address"),
+						   QString::fromLatin1(QByteArray::fromStdString(ban.haAddress.toStdString()).toBase64()) },
+						 { QLatin1String("mask"), ban.iMask },
+						 { QLatin1String("username"), ban.qsUsername },
+						 { QLatin1String("hash"), ban.qsHash },
+						 { QLatin1String("reason"), ban.qsReason },
+						 { QLatin1String("start"), ban.qdtStart.toString(Qt::ISODate) },
+						 { QLatin1String("duration"), static_cast< qint64 >(ban.iDuration) } });
 	}
 
-	const QByteArray text = QJsonDocument(QJsonObject{ { QLatin1String("channels"), channels },
-													   { QLatin1String("bans"), bans } })
-								.toJson(QJsonDocument::Compact);
+	const QByteArray text =
+		QJsonDocument(QJsonObject{ { QLatin1String("channels"), channels }, { QLatin1String("bans"), bans } })
+			.toJson(QJsonDocument::Compact);
 	if (text == m_mumopolis.rooms) {
 		return;
 	}
@@ -229,8 +228,9 @@ void Server::mumopolisImportRooms() {
 
 	QHash< QString, int > ids;
 	for (auto it = m_mumopolis.members.constBegin(); it != m_mumopolis.members.constEnd(); ++it) {
-		const QString mark                        = MumopolisRoster::markOf(it.key());
-		const std::optional< unsigned int > known = m_dbWrapper.findRegisteredUserByEmail(iServerNum, mark.toStdString());
+		const QString mark = MumopolisRoster::markOf(it.key());
+		const std::optional< unsigned int > known =
+			m_dbWrapper.findRegisteredUserByEmail(iServerNum, mark.toStdString());
 		if (known) {
 			ids.insert(it.key(), static_cast< int >(*known));
 			continue;
@@ -264,8 +264,8 @@ void Server::mumopolisImportRooms() {
 		const int id           = room.value(QLatin1String("id")).toInt(-1);
 		const QString name     = room.value(QLatin1String("name")).toString();
 		const int position     = room.value(QLatin1String("position")).toInt();
-		const auto maxUsers    = static_cast< unsigned int >(std::max(0, room.value(QLatin1String("maxUsers")).toInt()));
-		Channel *c             = nullptr;
+		const auto maxUsers = static_cast< unsigned int >(std::max(0, room.value(QLatin1String("maxUsers")).toInt()));
+		Channel *c          = nullptr;
 		if (id == 0) {
 			c             = qhChannels.value(0);
 			c->iPosition  = position;
@@ -331,7 +331,8 @@ void Server::mumopolisImportRooms() {
 	for (const QJsonValue &value : root.value(QLatin1String("bans")).toArray()) {
 		const QJsonObject from = value.toObject();
 		Ban ban;
-		ban.haAddress = QByteArray::fromBase64(from.value(QLatin1String("address")).toString().toLatin1()).toStdString();
+		ban.haAddress =
+			QByteArray::fromBase64(from.value(QLatin1String("address")).toString().toLatin1()).toStdString();
 		ban.iMask      = from.value(QLatin1String("mask")).toInt();
 		ban.qsUsername = from.value(QLatin1String("username")).toString();
 		ban.qsHash     = from.value(QLatin1String("hash")).toString();

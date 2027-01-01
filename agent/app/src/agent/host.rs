@@ -471,7 +471,12 @@ impl Agent {
         };
         let others = state.members.len() > online as usize;
         let look = others && !hosting.probing && hosting.probed.elapsed() >= LOOK_FOR_OTHERS;
-        let move_to = self.doing_badly(&state, &next)?;
+        // HST-3: told not to host while hosting, hand over as soon as anyone can.
+        let move_to = if self.can_host() {
+            self.doing_badly(&state, &next)?
+        } else {
+            next.first().map(|s| s.device)
+        };
 
         let lookup = self.lookup.clone();
         let sender = self.inbox.clone();

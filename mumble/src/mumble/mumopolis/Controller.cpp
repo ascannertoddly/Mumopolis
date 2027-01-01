@@ -27,7 +27,9 @@
 #include <QtGui/QScreen>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QListWidget>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPushButton>
 
 #include <cstdlib>
 
@@ -157,7 +159,75 @@ void adoptEarlierData() {
 	earlier.remove(QString());
 }
 
+bool askAboutTray(QWidget *window) {
+	QMessageBox box(QMessageBox::Question, QLatin1String("Mumopolis"),
+					Controller::tr("Keep Mumopolis running when you close the window?"), QMessageBox::Cancel, window);
+	box.setTextFormat(Qt::PlainText);
+	box.setInformativeText(Controller::tr("It stays in the tray, so that you keep getting messages and your friends "
+										  "can still reach the group while this PC hosts it. You can change this in "
+										  "Settings, under User Interface."));
+	QPushButton *keep = box.addButton(Controller::tr("Keep running"), QMessageBox::AcceptRole);
+	QPushButton *quit = box.addButton(Controller::tr("Quit"), QMessageBox::DestructiveRole);
+	box.setDefaultButton(keep);
+	box.exec();
+	if (box.clickedButton() == keep) {
+		Global::get().s.quitBehavior = QuitBehavior::ALWAYS_MINIMIZE;
+	} else if (box.clickedButton() == quit) {
+		Global::get().s.quitBehavior = QuitBehavior::ALWAYS_QUIT;
+	} else {
+		return false;
+	}
+	return true;
+}
+
+void addTrayActions(QMenu *menu) {
+	if (!running) {
+		return;
+	}
+	QAction *pause = menu->addAction(Controller::tr("Pause hosting"));
+	pause->setCheckable(true);
+	pause->setChecked(running->neverHost());
+	QObject::connect(pause, &QAction::toggled, menu, [](bool on) {
+		if (running) {
+			running->send(
+				{ { QLatin1String("cmd"), QLatin1String("hosting_settings") }, { QLatin1String("never_host"), on } });
+		}
+	});
+	menu->addSeparator();
+}
+
+#ifdef Q_OS_WIN
+namespace {
+	const char RUN_KEY[] = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+} // namespace
+#endif
+
+bool startsWithWindows() {
+#ifdef Q_OS_WIN
+	return QSettings(QLatin1String(RUN_KEY), QSettings::NativeFormat).contains(QLatin1String("Mumopolis"));
+#else
+	return false;
+#endif
+}
+
+void setStartWithWindows(bool on) {
+#ifdef Q_OS_WIN
+	QSettings run(QLatin1String(RUN_KEY), QSettings::NativeFormat);
+	if (on) {
+		run.setValue(QLatin1String("Mumopolis"),
+					 QString::fromLatin1("\"%1\" --hidden")
+						 .arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath())));
+	} else {
+		run.remove(QLatin1String("Mumopolis"));
+	}
+#else
+	Q_UNUSED(on);
+#endif
+}
+
 void askToForget() {
+	// Nothing should try to start a program that is about to be removed.
+	setStartWithWindows(false);
 	QDir data(dataDirectory());
 	if (!data.exists()) {
 		return;
@@ -264,6 +334,8 @@ Controller::Controller(MainWindow *window) : QObject(window), m_window(window), 
 			window->resize(qMin(1360, room.width()), qMin(780, room.height() - 40));
 		});
 	}
+	// VOI-4: signing out or shutting down quits, rather than going to the tray.
+	connect(qApp, &QGuiApplication::commitDataRequest, window, &MainWindow::on_qaQuit_triggered);
 	connect(window, &MainWindow::serverSynchronized, this, [this]() {
 		showVoice(true);
 		m_chats->voiceJoined();
@@ -401,6 +473,9 @@ void Controller::handle(const QJsonObject &event) {
 		m_chats->handle(kind, event);
 	} else if (kind == QLatin1String("voice")) {
 		connectVoice(event);
+	} else if (kind == QLatin1String("hosting")) {
+		m_neverHost = event.value(QLatin1String("never_host")).toBool();
+		m_panel->setHosting(event);
 	} else if (kind == QLatin1String("invite")) {
 		m_panel->showInvite(event.value(QLatin1String("link")).toString());
 	} else if (kind == QLatin1String("network")) {

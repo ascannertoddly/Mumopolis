@@ -5,13 +5,19 @@
 
 #include "Channel.h"
 #include "ClientUser.h"
+#include "widgets/TrayIcon.h"
 #include "Global.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QDialog>
+#include <QtWidgets/QDialogButtonBox>
+#include <QtWidgets/QDoubleSpinBox>
+#include <QtWidgets/QFormLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QListWidget>
@@ -80,6 +86,8 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	// Up here, so that a small window does not hide it.
 	m_invite->setEnabled(false);
 	layout->addWidget(m_invite);
+	auto *options = new QPushButton(tr("Hosting options…"));
+	layout->addWidget(options);
 
 	auto *tunnel = new QVBoxLayout(m_tunnel);
 	tunnel->setContentsMargins(0, 0, 0, 0);
@@ -153,6 +161,7 @@ Panel::Panel(Controller *controller, QWidget *parent)
 	connect(refuse, &QPushButton::clicked, this, [this]() { answer("refuse"); });
 	connect(m_invite, &QPushButton::clicked, this,
 			[this]() { m_controller->send({ { QLatin1String("cmd"), QLatin1String("invite") } }); });
+	connect(options, &QPushButton::clicked, this, &Panel::hostingOptions);
 	connect(m_members, &QListWidget::customContextMenuRequested, this, &Panel::memberMenu);
 	connect(m_line, &QLineEdit::returnPressed, this, &Panel::sendChat);
 }
@@ -237,9 +246,11 @@ void Panel::setGroup(const QJsonObject &group) {
 	m_connect->setEnabled(true);
 	m_groups->setCurrentIndex(index);
 
-	m_shown   = id;
-	m_me      = field(group, "me");
-	m_hosting = group.value(QLatin1String("hosting")).toBool();
+	m_shown      = id;
+	m_me         = field(group, "me");
+	m_hosting    = group.value(QLatin1String("hosting")).toBool();
+	m_hostPerson = field(group, "host");
+	m_hostName.clear();
 	m_members->clear();
 	for (const QJsonValue &value : group.value(QLatin1String("members")).toArray()) {
 		const QJsonObject member = value.toObject();
@@ -247,9 +258,13 @@ void Panel::setGroup(const QJsonObject &group) {
 		const bool admin         = member.value(QLatin1String("admin")).toBool();
 		QString label            = field(member, "name");
 		if (creator) {
-			label += tr(" (host)");
+			label += tr(" (creator)");
 		} else if (admin) {
 			label += tr(" (admin)");
+		}
+		if (field(member, "person") == m_hostPerson) {
+			m_hostName = label = field(member, "name");
+			label += creator ? tr(" (creator, hosting)") : admin ? tr(" (admin, hosting)") : tr(" (hosting)");
 		}
 		auto *item = new QListWidgetItem(label, m_members);
 		item->setData(Qt::UserRole, member);
@@ -257,7 +272,8 @@ void Panel::setGroup(const QJsonObject &group) {
 			m_admin = admin;
 		}
 	}
-	m_invite->setEnabled(m_hosting);
+	// Any admin may invite, whoever hosts.
+	m_invite->setEnabled(m_admin && !m_hostPerson.isEmpty());
 	m_tunnel->setVisible(m_hosting);
 	m_line->setEnabled(true);
 }
@@ -271,6 +287,8 @@ void Panel::clearGroup() {
 	m_tunnelState.clear();
 	m_tunnelWanted = false;
 	m_hosting      = false;
+	m_hostPerson.clear();
+	m_hostName.clear();
 	m_chat->clear();
 	m_invite->setEnabled(false);
 	m_line->setEnabled(false);
@@ -283,7 +301,8 @@ void Panel::setStatus(const QString &text) {
 
 void Panel::setConnected() {
 	if (!m_hosting) {
-		setStatus(tr("Connected to the host."));
+		setStatus(m_hostName.isEmpty() ? tr("Connected to the host.")
+									   : tr("Connected. %1's PC is hosting.").arg(m_hostName));
 	}
 }
 
@@ -365,6 +384,65 @@ void Panel::sendTunnel(bool on, bool install) {
 						 { QLatin1String("install"), install } });
 }
 
+void Panel::setHosting(const QJsonObject &hosting) {
+	m_hostingChoices = hosting;
+}
+
+void Panel::hostingOptions() {
+	QDialog dialog(this);
+	dialog.setObjectName(QLatin1String("qdMumopolisHosting"));
+	dialog.setWindowTitle(tr("Hosting options"));
+	auto *layout = new QVBoxLayout(&dialog);
+
+	auto *may = new QCheckBox(tr("This PC may host the group"));
+	may->setChecked(!m_hostingChoices.value(QLatin1String("never_host")).toBool());
+	layout->addWidget(may);
+
+	auto *startUp = new QCheckBox(tr("Start Mumopolis in the tray when Windows starts"));
+	startUp->setChecked(startsWithWindows());
+	layout->addWidget(startUp);
+#ifndef Q_OS_WIN
+	startUp->hide();
+#endif
+
+	auto *testing = new QCheckBox(tr("Measure my connection in the background"));
+	testing->setChecked(m_hostingChoices.value(QLatin1String("testing")).toBool(true));
+	layout->addWidget(testing);
+	auto *about = new QLabel(tr("Now and then, while nobody is talking, Mumopolis times an upload to Cloudflare's "
+								"speed test and to your friends. Cloudflare sees your internet address."));
+	about->setWordWrap(true);
+	layout->addWidget(about);
+
+	const double entered  = m_hostingChoices.value(QLatin1String("upload_mbit")).toDouble();
+	const double measured = m_hostingChoices.value(QLatin1String("measured_mbit")).toDouble();
+	auto *form            = new QFormLayout;
+	auto *upload          = new QDoubleSpinBox;
+	upload->setRange(0, 100000);
+	upload->setDecimals(1);
+	upload->setSuffix(tr(" Mbit/s"));
+	upload->setSpecialValueText(tr("Measure it"));
+	upload->setValue(entered);
+	form->addRow(tr("My upload speed"), upload);
+	layout->addLayout(form);
+	if (entered <= 0) {
+		layout->addWidget(
+			new QLabel(measured > 0 ? tr("Measured: %1 Mbit/s").arg(measured, 0, 'f', 1) : tr("Not measured yet.")));
+	}
+
+	auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+	layout->addWidget(box);
+	connect(box, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	setStartWithWindows(startUp->isChecked());
+	m_controller->send({ { QLatin1String("cmd"), QLatin1String("hosting_settings") },
+						 { QLatin1String("never_host"), !may->isChecked() },
+						 { QLatin1String("testing"), testing->isChecked() },
+						 { QLatin1String("upload_mbit"), upload->value() } });
+}
+
 void Panel::setPending(const QJsonArray &people) {
 	m_pending->clear();
 	for (const QJsonValue &value : people) {
@@ -375,6 +453,11 @@ void Panel::setPending(const QJsonArray &people) {
 	}
 	if (!people.isEmpty()) {
 		m_pending->setCurrentRow(0);
+		// VOI-4: closed to the tray, so say it there.
+		if (!window()->isVisible() && Global::get().trayIcon) {
+			Global::get().trayIcon->showMessage(QLatin1String("Mumopolis"),
+												tr("Someone is asking to join your group."));
+		}
 		show();
 		QApplication::alert(window());
 	}
@@ -436,18 +519,27 @@ void Panel::memberMenu(const QPoint &where) {
 	}
 	const QJsonObject member = item->data(Qt::UserRole).toJsonObject();
 	const QString person     = field(member, "person");
-	if (member.value(QLatin1String("creator")).toBool() || person == m_me) {
+	const bool other         = !member.value(QLatin1String("creator")).toBool() && person != m_me;
+	const bool admin         = member.value(QLatin1String("admin")).toBool();
+	const bool elsewhere     = !m_hostPerson.isEmpty() && person != m_hostPerson;
+	if (!other && !elsewhere) {
 		return;
 	}
-	const bool admin = member.value(QLatin1String("admin")).toBool();
 
 	QMenu menu(this);
-	QAction *promote = menu.addAction(admin ? tr("Stop being admin") : tr("Make admin"));
-	QAction *remove  = menu.addAction(tr("Remove from the group"));
+	QAction *host    = elsewhere ? menu.addAction(tr("Make their PC the host")) : nullptr;
+	QAction *promote = other ? menu.addAction(admin ? tr("Stop being admin") : tr("Make admin")) : nullptr;
+	QAction *remove  = other ? menu.addAction(tr("Remove from the group")) : nullptr;
 	QAction *chosen  = menu.exec(m_members->viewport()->mapToGlobal(where));
 	// The list may have changed while the menu was open, so only copies made
 	// above are used from here.
-	if (chosen == promote) {
+	if (!chosen) {
+		return;
+	}
+	if (chosen == host) {
+		m_controller->send(
+			{ { QLatin1String("cmd"), QLatin1String("move_host") }, { QLatin1String("person"), person } });
+	} else if (chosen == promote) {
 		m_controller->send({ { QLatin1String("cmd"), QLatin1String("set_admin") },
 							 { QLatin1String("person"), person },
 							 { QLatin1String("admin"), !admin } });
