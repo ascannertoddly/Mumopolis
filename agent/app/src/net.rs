@@ -186,9 +186,10 @@ fn certificate(
 
 fn transport() -> Arc<quinn::TransportConfig> {
     let mut config = quinn::TransportConfig::default();
-    config.keep_alive_interval(Some(Duration::from_secs(5)));
+    // HST-7: a host that has vanished is noticed within about 10 seconds.
+    config.keep_alive_interval(Some(Duration::from_secs(3)));
     config.max_idle_timeout(Some(
-        Duration::from_secs(20).try_into().expect("short timeout"),
+        Duration::from_secs(10).try_into().expect("short timeout"),
     ));
     // SEC-4: the few streams we use, and small buffers.
     config.max_concurrent_bidi_streams(8u8.into());

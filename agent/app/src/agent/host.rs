@@ -489,6 +489,12 @@ impl Agent {
             }
             hosting.sent_next = frame;
         }
+        if next != hosting.next {
+            // Where to look for them if we are the one who goes (HST-20).
+            let mut handoff = self.store.handoff(&id);
+            handoff.next.clone_from(&next);
+            self.store.set_handoff(&id, &handoff)?;
+        }
         hosting.next = next;
         if let Some(rooms) = rooms {
             if rooms != hosting.rooms {
