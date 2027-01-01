@@ -14,15 +14,19 @@ Test each against the upstream client before release:
 
 ## Changes
 
-- **VOI-1** Voice starts at 40 kbit/s and 20 ms per packet. Automatic mode
+- **VOI-1** (automatic mode: a later milestone) Voice starts at 40 kbit/s and
+  20 ms per packet. Automatic mode
   steps between 24 and 96 kbit/s using packet loss and the host's upload
   headroom. Manual mode is available. The host caps per-user bandwidth.
 - **VOI-2** The in-game overlay and third-party plugins are off by default:
   both load code into processes, and game anti-cheat tools may object.
 - **VOI-3** The client shows who is hosting, how you are connected (direct,
   tunnel) and why something is failing, in plain words.
-- **VOI-4** Closing the window keeps the agent in the tray (asked once). Tray
-  menu: open, pause hosting, quit. "Start with Windows" is a wizard choice.
+- **VOI-4** The first time the window is closed, the app asks whether to keep
+  running in the tray. Kept running, chat, voice and hosting carry on. Tray
+  menu: show or hide, mute, deafen, pause hosting, quit. "Start with Windows",
+  on the setup screen and in Hosting options, starts it hidden in the tray.
+  Signing out or shutting down quits it.
 - **VOI-5** Recording stays announced to everyone, as upstream.
 - **VOI-6** Hide or remove the public server browser and manual certificate
   screens, which non-technical users do not need.

@@ -73,6 +73,7 @@ The complete list. Adding one needs a change here.
 | Destination | Why | Can be turned off |
 |---|---|---|
 | Members' agents | The product | Local only mode limits to the local network |
+| Local network multicast (mDNS, 224.0.0.251 and ff02::fb, port 5353) | Find the host on the same network (CON-12) | No; it does not leave the local network |
 | Router (PCP, NAT-PMP, UPnP) | Open a port | Yes |
 | api.ipify.org (HTTPS) | Learn outside address | Yes, with Local only |
 | speed.cloudflare.com (HTTPS) | Upload, delay and bufferbloat baseline (HST-1) | Yes, in settings or with Local only |

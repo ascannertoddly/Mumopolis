@@ -46,7 +46,7 @@ version and a purpose label.
 
 ## Invites
 
-- **INV-1** `mumopolis://join/<data>` holds the group ID, the inviting admin's
+- **INV-1** `mumopolis://join/<data>` holds the group ID, the group creator's
   key fingerprint, a random 128-bit single-use secret, an expiry (24 hours by
   default) and current addresses. The app also has a "paste invite" box.
 - **INV-2** The newcomer connects, proves the secret and sends their keys and

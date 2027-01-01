@@ -26,9 +26,10 @@
   local address. The server's TLS passes through unchanged and the client
   checks the certificate fingerprint named in the signed host record.
 - **ARC-5** The client starts the agent and they talk over its standard input
-  and output, one JSON message per line, so no other program can reach it. When
-  the agent can outlive the client (VOI-4, M3) this becomes a named pipe
-  readable only by the current Windows user, with a per-launch token.
+  and output, one JSON message per line, so no other program can reach it. The
+  background mode (VOI-4) keeps the client running in the tray, so this stays.
+  If the agent is ever to outlive the client, this becomes a named pipe readable
+  only by the current Windows user, with a per-launch token.
 
 ## Why a separate agent
 
